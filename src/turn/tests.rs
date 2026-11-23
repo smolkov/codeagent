@@ -15,6 +15,16 @@ use crate::permissions::{SessionRules, Workspace};
 use crate::provider::{Event, EventStream, Message};
 
 use super::*;
+use crate::config::{Action, Limits, Model};
+use crate::events::{
+    ASK_USER_CHOICES, Answer, CallState, Closed, EndReason, EventSink, LIMIT_CHOICES,
+    LSP_START_CHOICES, Limit, PERMISSION_CHOICES, Question, QuestionKind, Reply, SessionEvent,
+    State, TurnEnd,
+};
+use crate::provider::{Block, ErrorKind, Provider, ProviderError, Request, Role, StopReason};
+use crate::tools::Env;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// A known secret value of the test sessions (RFC 0030).
 const TEST_SECRET: &str = "test-secret-value-0001";

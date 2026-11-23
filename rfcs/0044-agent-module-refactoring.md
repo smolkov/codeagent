@@ -160,7 +160,7 @@ dependency this RFC removes.
    - Tests: `cargo test`; `grep -rn 'crate::agent' src tests` is empty.
 
 3. **Split `mod.rs`**
-   - Status: todo
+   - Status: done
    - Files: `src/turn/{mod,handles,run,calls,ask,secrets,errors}.rs`
    - Result: each file has one topic; `mod.rs` is less than 400 lines.
    - Tests: `cargo test` unchanged.

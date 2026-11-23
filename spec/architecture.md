@@ -174,7 +174,13 @@ codeagent/
 │   │   └── tests.rs
 │   ├── context/                system prompt, history, truncation        planned
 │   ├── turn/                   Agent loop (agent-loop.md)
-│   │   ├── mod.rs              `Runner::run_turn`: requests, tool calls, limits
+│   │   ├── mod.rs              `Runner`: construction, restore, `run_turn`
+│   │   ├── handles.rs          `ModelHandle`, `SkillsHandle`, `CancelReason`
+│   │   ├── run.rs              requests, budget, the limit question
+│   │   ├── calls.rs            tool calls, permission and LSP-start questions
+│   │   ├── ask.rs              `ask_user`, `report`, the tools a request offers
+│   │   ├── secrets.rs          secrets hidden and put back (RFC 0030)
+│   │   ├── errors.rs           texts of provider errors, refused images
 │   │   ├── stream.rs           collecting a streamed answer
 │   │   ├── asker.rs            `Asker`, `PolicyAsker`
 │   │   ├── input.rs            the user's message: text and images
