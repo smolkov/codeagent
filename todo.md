@@ -370,7 +370,9 @@ Milestones and their order: the "Next milestones" part below.
       `Error::io`, `runtime` (no behaviour change).
 - [x] B, the part in RFC 0003: session registry type, `Meta::info`, question
       state machine in the session.
-- [ ] B, the rest: agent split, shared chat answering, `paths`, `signals`.
+- [x] B, the agent split (RFC 0044): the loop in `src/turn/` (`Runner`),
+      events and questions in `src/events/`, `clock`, files by topic.
+- [ ] B, the rest: shared chat answering, `paths`, `signals`.
 - [x] The command layer (RFC 0009): `Execute` and one dispatch, `Context`,
       `command::common`, `text::sessions`, `output::note` and `columns`,
       `codeagent run` in named parts.

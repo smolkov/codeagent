@@ -1,7 +1,7 @@
 # Refactoring the agent module
 
 - RFC: 0044
-- Status: accepted
+- Status: done
 - Milestone: none; it prepares the ground for RFC 0036 (agents)
 - Spec: [`spec/architecture.md`](../spec/architecture.md), "Components",
   "Layers", "Project tree"; [`spec/agent-loop.md`](../spec/agent-loop.md)
@@ -172,7 +172,7 @@ dependency this RFC removes.
    - Tests: the same test names as before (see "Tests").
 
 5. **Wrap up**
-   - Status: todo
+   - Status: done
    - Files: `rfcs/readme.md`, `todo.md`
    - Result: the RFC is `done`.
    - Tests: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
