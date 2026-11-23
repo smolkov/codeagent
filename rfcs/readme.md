@@ -165,4 +165,4 @@ Sections that do not apply may be left out.
 | [0041](0041-cheaper-tools.md) | Cheap tools: tree listings, match ranges, symbol outlines | draft |
 | [0042](0042-model-loads-skills.md) | The model turns on skills | draft |
 | [0043](0043-grouped-tool-calls.md) | Grouped tool calls | done |
-| [0044](0044-agent-module-refactoring.md) | Refactoring the agent module | draft |
+| [0044](0044-agent-module-refactoring.md) | Refactoring the agent module | accepted |

@@ -137,7 +137,7 @@ mod tests {
             workspace: "~/ws".into(),
             path: PathBuf::from("/ws"),
             model: "a/b".into(),
-            state: crate::agent::State::Idle,
+            state: crate::events::State::Idle,
             created: 0,
             updated: 0,
             turns: 0,

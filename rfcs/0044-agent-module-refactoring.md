@@ -1,7 +1,7 @@
 # Refactoring the agent module
 
 - RFC: 0044
-- Status: draft
+- Status: accepted
 - Milestone: none; it prepares the ground for RFC 0036 (agents)
 - Spec: [`spec/architecture.md`](../spec/architecture.md), "Components",
   "Layers", "Project tree"; [`spec/agent-loop.md`](../spec/agent-loop.md)
@@ -12,7 +12,7 @@
 `src/agent/` is reordered without any change of behaviour:
 
 - **Name:** the loop moves to `src/turn/`, and its struct `Agent` becomes
-  `Runner` **(proposal)**. The word "agent" is left to RFC 0036, where it
+  `Runner`. The word "agent" is left to RFC 0036, where it
   means a role the user picks.
 - **Shared types:** session events and questions move to a new module
   `src/events/`. Clients, the protocol and the session then use them without
@@ -70,7 +70,7 @@ clients:
 | `mod.rs` | `agent/events.rs` | `SessionEvent`, `State`, `CallState`, `CallResult`, `ToolCallEvent`, `EndReason`, `TurnEnd`, `EventSink`, `retry_text`, `active_skills` |
 | `question.rs` | `agent/question.rs` | `Question`, `QuestionKind`, `Permission`, `AskUser`, `AskCall`, `Limit`, `CallInfo`, `SessionRef`, `TurnInfo`, `Answer`, `Choice`, the `*_CHOICES`, `Reply`, `Closed` |
 
-The `Asker` trait and `PolicyAsker` stay in the loop **(proposal)**. They are
+The `Asker` trait and `PolicyAsker` stay in the loop, in `turn/asker.rs`. They are
 how a turn asks a question, and the only things outside the loop that use
 them are the parts that drive a turn (`session/`, `text/asker.rs`).
 
@@ -80,8 +80,7 @@ them.
 
 ### `src/clock.rs` (new)
 
-`today`, `now_secs`, `now_ms` and `date_of` move here from `agent/prompt.rs`
-**(proposal)**. They are used by the session, the TUI, `text/status.rs` and
+`today`, `now_secs`, `now_ms` and `date_of` move here from `agent/prompt.rs`. They are used by the session, the TUI, `text/status.rs` and
 `command/`, and they have nothing to do with prompts.
 
 ### `src/turn/`
@@ -145,7 +144,7 @@ dependency this RFC removes.
 ## Implementation plan
 
 1. **Events and clock out of the loop**
-   - Status: todo
+   - Status: done
    - Files: `src/events/`, `src/clock.rs`, `src/agent/` (fewer modules),
      `src/lib.rs`, every importer, `spec/architecture.md`
    - Result: clients, the protocol, the session and reports import from
@@ -194,10 +193,9 @@ the moves show up as renames in `git log --follow`.
   transport layer, which the layers forbid, and `codeagent run` uses events
   without a protocol.
 
-## Open questions
+## Decisions
 
-- The name of the struct: `Runner`, `Conversation` or `Turns`.
-- Should `Asker` move to `events` too, so that `text/asker.rs` depends only on
-  `events`?
-- Should this RFC come before step 3 of RFC 0036, or should 0036 build on
-  `src/agent/` and leave the rename until later?
+- The struct is named `Runner`.
+- `Asker` and `PolicyAsker` stay in the loop (`turn/asker.rs`); only the
+  parts that drive a turn use them.
+- This RFC is built before step 3 of RFC 0036.

@@ -16,11 +16,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{
-    Agent, Answer, Asker, CancelReason, EventSink, ModelHandle, Question, Reply, SessionEvent,
-    SessionRef, SkillsHandle, State, UserInput,
-};
+use crate::agent::{Agent, Asker, CancelReason, ModelHandle, SkillsHandle, UserInput};
 use crate::config::Model;
+use crate::events::{Answer, EventSink, Question, Reply, SessionEvent, SessionRef, State};
 use crate::protocol::{
     ClientInfo, ErrorReply, Outcome, Payload, ServerMessage, SessionInfo, Stats,
 };
@@ -364,7 +362,7 @@ impl Actor {
         // A turn a stopped server left open gets results for its calls.
         agent.repair();
         // The skills of the log, with the text saved there.
-        let skills = crate::agent::active_skills(&spec.log);
+        let skills = crate::events::active_skills(&spec.log);
         let skills_handle = agent.skills();
         if !skills.is_empty() {
             skills_handle.set(skills.clone());
@@ -608,7 +606,7 @@ impl Actor {
         }
         // First the event, then the meta: after a crash between the two, the
         // log has the count and the next resume sums it.
-        let at = crate::agent::now_ms();
+        let at = crate::clock::now_ms();
         self.stats.count(&event, Some(at));
         self.save_event(&event, at);
         if matches!(event, SessionEvent::Usage { .. }) {
@@ -638,7 +636,7 @@ impl Actor {
     /// Writes `session.json` with the current name, model, turns, queue and
     /// token totals, after a change: `updated` becomes now.
     fn save_meta(&mut self) {
-        self.meta.updated = crate::agent::now_secs();
+        self.meta.updated = crate::clock::now_secs();
         self.write_meta();
     }
 

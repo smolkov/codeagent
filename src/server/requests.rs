@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::agent::{
-    Agent, SessionEvent, Setup, State, UserInput, now_ms, now_secs, system_prompt, today,
-};
+use crate::agent::{Agent, Setup, UserInput, system_prompt};
+use crate::clock::{now_ms, now_secs, today};
 use crate::config::{self, Config, LoadOptions};
+use crate::events::{SessionEvent, State};
 use crate::permissions::{SessionRules, Workspace};
 use crate::protocol::{
     DirInfo, ErrorReply, LimitsInfo, ModelInfo, ModelStatus, Notice, Outcome, Payload, Range,
@@ -126,7 +126,7 @@ impl Shared {
                     .into_iter()
                     .map(|s| s.event)
                     .collect();
-                Ok(crate::agent::active_skills(&log))
+                Ok(crate::events::active_skills(&log))
             }
         }
     }

@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::agent::{Answer, CallState, Closed, EndReason, SessionEvent, State};
+use crate::events::{Answer, CallState, Closed, EndReason, SessionEvent, State};
 
 use super::{ModelInfo, SessionInfo, Status, TokenTotals};
 
@@ -507,7 +507,7 @@ pub struct GlobalStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{ToolCallEvent, TurnEnd};
+    use crate::events::{ToolCallEvent, TurnEnd};
     use serde_json::Value;
 
     fn state(state: State) -> SessionEvent {

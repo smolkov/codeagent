@@ -1,7 +1,8 @@
 //! The status of a session as sections of rows (see `spec/tui-status.md`, "Status
 //! box"): the TUI draws them in a box, `codeagent chat` prints them as text.
 
-use crate::agent::{State, date_of};
+use crate::clock::date_of;
+use crate::events::State;
 use crate::protocol::{SessionStatus, Stats, ToolCounts, TurnCounts};
 
 use super::{short_tokens, tokens};
@@ -614,7 +615,7 @@ pub(crate) mod tests {
     pub(crate) fn saved() -> SessionStatus {
         let mut stats = Stats::default();
         stats.count(
-            &crate::agent::SessionEvent::Usage {
+            &crate::events::SessionEvent::Usage {
                 input_tokens: 1200,
                 output_tokens: 30,
                 cache_read_tokens: 0,

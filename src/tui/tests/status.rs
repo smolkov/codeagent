@@ -10,7 +10,7 @@ pub(super) const CREATED: u64 = 1_793_491_200;
 
 /// A status after a turn with tool calls and questions, `state` now.
 pub(super) fn status_of(state: State) -> crate::protocol::SessionStatus {
-    use crate::agent::{ToolCallEvent, TurnEnd};
+    use crate::events::{ToolCallEvent, TurnEnd};
     use crate::protocol::{
         ClientInfo, DirInfo, LimitsInfo, ModelStatus, SessionStatus, Stats, Status,
     };

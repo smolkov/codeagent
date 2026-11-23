@@ -4,9 +4,10 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::{Context, Execute};
-use crate::agent::{QuestionKind, now_secs};
 use crate::client::with_client;
+use crate::clock::now_secs;
 use crate::error::Result;
+use crate::events::QuestionKind;
 use crate::output::write_stdout;
 use crate::protocol::SessionInfo;
 use crate::text::sessions::{state_name, table};

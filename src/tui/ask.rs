@@ -4,7 +4,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::agent::{Answer, AskUser};
+use crate::events::{Answer, AskUser};
 use crate::tools::UserAnswer;
 
 use super::editor::{Edit, Editor};

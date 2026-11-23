@@ -2,12 +2,12 @@ use serde_json::json;
 use tokio::io::BufReader;
 
 use super::*;
-use crate::agent::{
+use crate::config::{Action, Tool};
+use crate::events::{
     ASK_USER_CHOICES, AskCall, AskUser, CallInfo, CallResult, CallState, Closed, EndReason,
     LIMIT_CHOICES, Limit, PERMISSION_CHOICES, Permission, QuestionKind, SessionRef, ToolCallEvent,
     TurnEnd, TurnInfo,
 };
-use crate::config::{Action, Tool};
 use crate::permissions::{Decision, PartDecision, Reason};
 use crate::tools::{Details, PathDetails, Text};
 

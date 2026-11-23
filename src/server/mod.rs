@@ -18,9 +18,9 @@ use tokio::io::BufReader;
 use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::State;
 use crate::config::{self, LoadOptions};
 use crate::error::{Error, Result};
+use crate::events::State;
 use crate::protocol::{
     self, ClientHello, ClientMessage, ErrorReply, Notice, ServerHello, ServerMessage, VERSION,
 };

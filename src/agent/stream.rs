@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::provider::{Block, ErrorKind, Event, EventStream, ProviderError, StopReason};
 
-use super::events::{CallResult, CallState, EventSink, SessionEvent, ToolCallEvent};
+use crate::events::{CallResult, CallState, EventSink, SessionEvent, ToolCallEvent};
 
 /// A streamed answer.
 #[derive(Debug, Default)]

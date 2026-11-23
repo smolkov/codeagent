@@ -6,7 +6,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use crate::agent::State;
+use crate::events::State;
 use crate::protocol::SessionInfo;
 use crate::text::sessions::{age, confirm_delete, last_used};
 use crate::tui::app::App;

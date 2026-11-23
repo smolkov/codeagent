@@ -14,11 +14,12 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::{Context, Execute};
-use crate::agent::{Answer, Question, now_secs};
 use crate::client::{Client, Connect};
+use crate::clock::now_secs;
 use crate::complete;
 use crate::config::Symbols;
 use crate::error::{Error, Result};
+use crate::events::{Answer, Question};
 use crate::output::{note, write_stdout};
 use crate::protocol::{Request, SessionInfo};
 use crate::runtime::current_thread;

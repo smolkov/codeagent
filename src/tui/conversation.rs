@@ -10,8 +10,8 @@ use ratatui::text::{Line, Span};
 use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
-use crate::agent::{CallResult, CallState, ToolCallEvent};
 use crate::config::ToolPreview;
+use crate::events::{CallResult, CallState, ToolCallEvent};
 use crate::text::{main_argument, short_result};
 use crate::tools::{Details, group, label};
 

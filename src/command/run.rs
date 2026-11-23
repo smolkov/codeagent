@@ -13,10 +13,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::common::{Input, task_text};
 use super::{Context, Execute};
-use crate::agent::{Agent, Asker, EndReason, EventSink, PolicyAsker, Setup, system_prompt, today};
+use crate::agent::{Agent, Asker, PolicyAsker, Setup, system_prompt};
+use crate::clock::today;
 use crate::complete;
 use crate::config;
 use crate::error::{Error, Result};
+use crate::events::{EndReason, EventSink};
 use crate::lsp::pool::Pool;
 use crate::output::write_stdout;
 use crate::permissions::{SessionRules, Workspace};

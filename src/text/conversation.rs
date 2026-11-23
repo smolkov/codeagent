@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::agent::{CallState, SessionEvent};
+use crate::events::{CallState, SessionEvent};
 
 use super::ansi::{BOLD, DIM, GREEN, RED, YELLOW, paint};
 use super::events::tool_line;
@@ -103,7 +103,7 @@ impl Conversation {
                 attempt,
                 max,
                 reason,
-            } => self.note(&crate::agent::retry_text(*attempt, *max, reason)),
+            } => self.note(&crate::events::retry_text(*attempt, *max, reason)),
             SessionEvent::ModelChanged { model, .. } => self.note(&format!("model is now {model}")),
             SessionEvent::SkillsChanged { added, removed } => {
                 self.note(&crate::skills::change_text(added, removed))

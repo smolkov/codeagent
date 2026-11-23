@@ -373,7 +373,7 @@ fn attach_without_a_name_chooses_in_the_list() {
 
 /// Sessions of all states, made at fixed ages before now.
 pub(super) fn various() -> Vec<SessionInfo> {
-    let now = crate::agent::now_secs();
+    let now = crate::clock::now_secs();
     vec![
         SessionInfo {
             created: now - 12 * 60,

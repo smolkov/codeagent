@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
-use crate::agent::{Closed, QuestionKind, SessionEvent, State, now_secs};
+use crate::clock::now_secs;
 use crate::config::edit::{Setting, Stamp};
 use crate::config::{ActivityLine, SavedDefault, Symbols, Theme, ThemeWarning, Tui};
+use crate::events::{Closed, QuestionKind, SessionEvent, State};
 use crate::image::{Image, Kind as ImageKind, Numbered};
 use crate::protocol::{
     DefaultFrom, ModelInfo, Notice, Payload, Range, Request, ServerMessage, SessionInfo,
@@ -1155,7 +1156,7 @@ impl App {
                 attempt,
                 max,
                 reason,
-            } => conversation.notice(crate::agent::retry_text(attempt, max, &reason)),
+            } => conversation.notice(crate::events::retry_text(attempt, max, &reason)),
             SessionEvent::TurnEnd(_) => conversation.close_text(),
             SessionEvent::ModelChanged { from, model } => {
                 conversation.notice(if from.is_empty() {
@@ -1187,7 +1188,7 @@ impl App {
     }
 
     /// Shows the call of a permission question; a limit question has none.
-    fn open_question(&mut self, question: &crate::agent::Question) {
+    fn open_question(&mut self, question: &crate::events::Question) {
         match &question.kind {
             QuestionKind::Permission(p) => {
                 // The start of a language server is not the call's own

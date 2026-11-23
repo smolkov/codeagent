@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::agent::SessionEvent;
+use crate::events::SessionEvent;
 use crate::protocol::{
     DayTokens, GlobalStats, GlobalTotals, ModelTotals, Range, SessionCounts, Stats, TokenTotals,
     TurnCounts,
@@ -376,7 +376,7 @@ pub fn combine(parts: &[Part<'_>], request: &Request<'_>) -> GlobalStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{EndReason, State, TurnEnd};
+    use crate::events::{EndReason, State, TurnEnd};
 
     const HOUR: u64 = 3_600_000;
     const DAY: u64 = 24 * HOUR;

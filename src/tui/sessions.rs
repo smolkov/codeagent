@@ -450,7 +450,7 @@ fn shown(path: &Path, home: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::State;
+    use crate::events::State;
     use crossterm::event::KeyModifiers;
 
     fn info(id: u64, name: &str) -> SessionInfo {

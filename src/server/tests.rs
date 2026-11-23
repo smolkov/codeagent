@@ -11,9 +11,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::task::JoinHandle;
 
 use super::*;
-use crate::agent::{Answer, CallState, Closed, EndReason, SessionEvent, State};
 use crate::client::{Client, Connect};
 use crate::config::Environment;
+use crate::events::{Answer, CallState, Closed, EndReason, SessionEvent, State};
 use crate::protocol::{
     ClientKind, GlobalStats, ModelInfo, Payload, Request, SessionInfo, TokenTotals,
 };
@@ -362,7 +362,7 @@ async fn turn_end(client: &mut Client) -> EndReason {
     .0
 }
 
-async fn question(client: &mut Client) -> crate::agent::Question {
+async fn question(client: &mut Client) -> crate::events::Question {
     until(client, |e, _| match e {
         SessionEvent::Question(q) => Some((**q).clone()),
         _ => None,
@@ -1783,7 +1783,7 @@ async fn a_question_from_the_model_waits_for_any_client() {
     send(&mut tui, "s", "build the cache").await;
     let q = question(&mut tui).await;
     assert_eq!(q.summary, "ask_user: Database");
-    assert!(matches!(q.kind, crate::agent::QuestionKind::AskUser(_)));
+    assert!(matches!(q.kind, crate::events::QuestionKind::AskUser(_)));
     assert_eq!(question(&mut chat).await.id, q.id);
     let info = chat.list().await.unwrap().remove(0);
     assert_eq!(info.state, State::Waiting);

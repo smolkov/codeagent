@@ -1,7 +1,7 @@
 //! Answering a question with lines of text, as a state machine: the same
 //! keys in `codeagent run` and `codeagent chat` (see `spec/command.md`, "codeagent chat").
 
-use crate::agent::{Answer, AskUser, Question, QuestionKind};
+use crate::events::{Answer, AskUser, Question, QuestionKind};
 use crate::tools::UserAnswer;
 
 use super::question::{ask_block, has_more};
@@ -268,7 +268,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agent::{ASK_USER_CHOICES, AskCall, SessionRef, TurnInfo};
+    use crate::events::{ASK_USER_CHOICES, AskCall, SessionRef, TurnInfo};
     use crate::tools::ask_user;
 
     fn question(questions: serde_json::Value) -> Question {

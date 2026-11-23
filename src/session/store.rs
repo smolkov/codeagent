@@ -12,9 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{
-    CallResult, CallState, Closed, EndReason, INTERRUPTED, Question, Record, SessionEvent, State,
-    ToolCallEvent, TurnEnd, UserInput, now_ms,
+use crate::agent::{INTERRUPTED, Record, UserInput};
+use crate::clock::now_ms;
+use crate::events::{
+    CallResult, CallState, Closed, EndReason, Question, SessionEvent, State, ToolCallEvent, TurnEnd,
 };
 use crate::image::{Image, Kind};
 use crate::protocol::{SessionInfo, Stats, TokenTotals};

@@ -1,4 +1,5 @@
-//! Session events the agent loop emits (see `spec/agent-loop.md`,
+//! Session events and questions: what the agent loop emits and asks,
+//! and what sessions, the protocol and clients pass on (see `spec/agent-loop.md`,
 //! "Events").
 
 use std::fmt;
@@ -8,8 +9,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::question::{Closed, Question};
+mod question;
+
 use crate::tools::Details;
+
+pub use question::{
+    ASK_USER_CHOICES, Answer, AskCall, AskUser, CallInfo, Choice, Closed, LIMIT_CHOICES,
+    LSP_START_CHOICES, Limit, PERMISSION_CHOICES, Permission, Question, QuestionKind, Reply,
+    SessionRef, TurnInfo,
+};
 
 /// What a session is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -302,9 +302,9 @@ pub(super) fn ask_question(two: bool) -> Question {
             tool_calls: 1,
         },
         summary: crate::tools::ask_user::summary(&asked.questions),
-        choices: crate::agent::ASK_USER_CHOICES.to_vec(),
-        kind: QuestionKind::AskUser(Box::new(crate::agent::AskUser {
-            call: crate::agent::AskCall {
+        choices: crate::events::ASK_USER_CHOICES.to_vec(),
+        kind: QuestionKind::AskUser(Box::new(crate::events::AskUser {
+            call: crate::events::AskCall {
                 tool: "ask_user".into(),
                 id: "c9".into(),
                 arguments,

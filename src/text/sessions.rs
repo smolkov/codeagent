@@ -1,7 +1,7 @@
 //! Sessions as text: the table of `codeagent ls`, also `/sessions` in `codeagent chat`,
 //! state names, ages and the delete question, also in the TUI's session list.
 
-use crate::agent::State;
+use crate::events::State;
 use crate::output::{Align, columns};
 use crate::protocol::SessionInfo;
 

@@ -5,11 +5,10 @@
 //! repeats until the model answers without tool calls. It knows no
 //! transport: everything it does goes out as [`SessionEvent`]s.
 
-mod events;
+mod asker;
 mod history;
 mod input;
 mod prompt;
-mod question;
 mod stream;
 
 #[cfg(test)]
@@ -27,19 +26,17 @@ use crate::provider::{Block, ErrorKind, Provider, ProviderError, Request, Role, 
 use crate::tools::report::{self, Reported};
 use crate::tools::{self, Env, Prepared, PreparedCall, ToolOutput, ask_user};
 
-pub use events::{
-    CallResult, CallState, EndReason, EventSink, SessionEvent, State, ToolCallEvent, TurnEnd,
-    active_skills, retry_text,
-};
+pub use asker::{Asker, PolicyAsker};
 pub use history::{History, INTERRUPTED, Journal, Record};
 pub use input::UserInput;
-pub use prompt::{date_of, now_ms, now_secs, system_prompt, today, with_lsp, with_skills};
-pub use question::{
-    ASK_USER_CHOICES, Answer, AskCall, AskUser, Asker, CallInfo, Choice, Closed, LIMIT_CHOICES,
-    LSP_START_CHOICES, Limit, PERMISSION_CHOICES, Permission, PolicyAsker, Question, QuestionKind,
-    Reply, SessionRef, TurnInfo,
-};
+pub use prompt::{system_prompt, with_lsp, with_skills};
 
+use crate::events::{
+    ASK_USER_CHOICES, Answer, AskCall, AskUser, CallInfo, CallResult, CallState, Choice, Closed,
+    EndReason, EventSink, LIMIT_CHOICES, LSP_START_CHOICES, Limit, PERMISSION_CHOICES, Permission,
+    Question, QuestionKind, Reply, SessionEvent, SessionRef, State, ToolCallEvent, TurnEnd,
+    TurnInfo,
+};
 use crate::secrets::Redactor;
 use crate::sync::lock;
 use stream::{StreamEnd, Streamed};
@@ -1239,7 +1236,7 @@ impl Agent {
         Question {
             id: format!("q{number}"),
             session: SessionRef::default(),
-            opened: prompt::now_secs(),
+            opened: crate::clock::now_secs(),
             turn: TurnInfo {
                 number: self.turns,
                 requests: budget.total_requests,

@@ -2,8 +2,8 @@
 
 use std::fmt::Write as _;
 
-use crate::agent::{AskUser, Choice, Permission, Question, QuestionKind};
 use crate::config::Action;
+use crate::events::{AskUser, Choice, Permission, Question, QuestionKind};
 use crate::permissions::Decision;
 use crate::tools::{Details, PathDetails, group};
 

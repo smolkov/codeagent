@@ -49,7 +49,8 @@ Statements marked **(assumption)** need a decision from the user.
 | LSP | Language server processes: the pool, one process per server and root, shared by sessions; JSON-RPC over standard input and output; files in sync; diagnostics. | Config | [`config.md`](config.md), "LSP"; [`tools.md`](tools.md), "lsp" |
 | Permissions | Rule matching, path resolution, command splitting, the decision and its reason. | Config | [`config.md`](config.md), "Permissions" |
 | Context | System prompt, project instructions, history size and truncation. | Config | `context.md` (planned) |
-| Agent loop | One turn: requests, streaming, tool calls, limits, cancellation, questions. | Provider, tools, permissions, context | [`agent-loop.md`](agent-loop.md) |
+| Events | Session events and questions, as the loop emits them and sessions, the protocol and clients pass them on. | Tools (question details) | [`agent-loop.md`](agent-loop.md), "Events"; [`sessions.md`](sessions.md), "Questions" |
+| Agent loop | One turn: requests, streaming, tool calls, limits, cancellation, questions. | Provider, tools, permissions, context, events | [`agent-loop.md`](agent-loop.md) |
 | Session | State (`idle`, `working`, `waiting`), history, model, session rules, open question, event log, message queue. | Agent loop | [`sessions.md`](sessions.md) |
 | Server | Socket, session registry, start on demand, idle exit, config reload; the LSP pool. | Session, protocol, LSP | [`sessions.md`](sessions.md), "Server" |
 | Protocol | Client–server messages, framing, version handshake. | — | [Protocol](#protocol) |
@@ -67,7 +68,7 @@ Each component uses only components below it; nothing calls upwards.
  client · protocol                      (transport)
  server · session                       (state and lifetime)
  agent loop                             (one turn)
- provider · tools · permissions · context
+ provider · tools · permissions · context · events
  adapters · config
 ```
 
@@ -175,12 +176,16 @@ codeagent/
 │   ├── agent/                  Agent loop (agent-loop.md)
 │   │   ├── mod.rs              `Agent::run_turn`: requests, tool calls, limits
 │   │   ├── stream.rs           collecting a streamed answer
-│   │   ├── question.rs         questions, answers, `Asker`, `PolicyAsker`
-│   │   ├── events.rs           session events, `EventSink`
+│   │   ├── asker.rs            `Asker`, `PolicyAsker`
+│   │   ├── input.rs            the user's message: text and images
 │   │   ├── history.rs          messages and full tool outputs
-│   │   ├── prompt.rs           system prompt, today's date
+│   │   ├── prompt.rs           system prompt
 │   │   ├── system_prompt.md    system prompt text
 │   │   └── tests.rs            turns against a scripted provider
+│   ├── events/                 Events: what the loop emits and asks
+│   │   ├── mod.rs              session events, `EventSink`
+│   │   └── question.rs         questions, answers, choices
+│   ├── clock.rs                today's date, seconds and milliseconds since 1970
 │   ├── startup.rs              the environment, read once (RFC 0026)
 │   ├── paths.rs                every directory and file, from it
 │   ├── skills/                 Skills (skills.md)

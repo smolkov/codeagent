@@ -286,7 +286,7 @@ mod tests {
 #[cfg(test)]
 mod last_session_tests {
     use super::*;
-    use crate::agent::State;
+    use crate::events::State;
 
     fn session(id: u64, path: &str, updated: u64) -> SessionInfo {
         SessionInfo {

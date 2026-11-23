@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::agent::{Answer, Question, SessionEvent, State};
+use crate::events::{Answer, Question, SessionEvent, State};
 
 /// The protocol version; a new message or event kind needs a new one.
 pub const VERSION: u32 = 11;

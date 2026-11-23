@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use serde_json::Value;
 
-use crate::agent::Question;
+use crate::events::Question;
 
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';

@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 
 use tokio::signal::unix::{SignalKind, signal};
 
-use crate::agent::{Closed, Question, SessionEvent, State, now_secs};
 use crate::client::{Client, Connect, unexpected};
+use crate::clock::now_secs;
 use crate::command::common::create;
 use crate::error::{Error, Result};
+use crate::events::{Closed, Question, SessionEvent, State};
 use crate::output::note;
 use crate::protocol::{
     ModelInfo, Notice, Payload, Request, ServerMessage, SessionInfo, TokenTotals,

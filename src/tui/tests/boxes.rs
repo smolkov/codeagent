@@ -101,7 +101,7 @@ fn lsp_box_without_servers_and_a_failed_first_answer() {
 pub(super) fn lsp_start_question() -> Question {
     let mut question = permission();
     question.summary = "start language server rust-analyzer in ~/project".to_owned();
-    question.choices = crate::agent::LSP_START_CHOICES.to_vec();
+    question.choices = crate::events::LSP_START_CHOICES.to_vec();
     if let QuestionKind::Permission(p) = &mut question.kind {
         p.call.tool = Tool::Lsp;
         p.details = Details::LspStart {

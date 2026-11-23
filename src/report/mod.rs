@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::agent::{CallState, EndReason, SessionEvent};
+use crate::events::{CallState, EndReason, SessionEvent};
 use crate::text::{cut, main_argument, marker, short_result, tokens};
 use crate::tools::report::{self, Finding, Reported, Status};
 

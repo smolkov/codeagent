@@ -3,7 +3,7 @@
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
-use crate::agent::{Choice, QuestionKind};
+use crate::events::{Choice, QuestionKind};
 use crate::tools::Details;
 use crate::tui::prompt::{Mode, Prompt};
 use crate::tui::style::Look;

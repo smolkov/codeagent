@@ -3,7 +3,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::agent::{Answer, Choice, Question, QuestionKind};
+use crate::events::{Answer, Choice, Question, QuestionKind};
 
 use super::ask::Ask;
 use super::editor::{Edit, Editor};

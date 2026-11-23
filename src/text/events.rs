@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::agent::{CallState, EndReason, SessionEvent, ToolCallEvent};
+use crate::events::{CallState, EndReason, SessionEvent, ToolCallEvent};
 use crate::tools::group;
 
 use super::{cut, marker};

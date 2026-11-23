@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
-use crate::agent::{
-    Answer, Asker, CallInfo, CallResult, CallState, EndReason, LIMIT_CHOICES, Limit,
-    PERMISSION_CHOICES, Permission, Question, QuestionKind, Reply, SessionEvent, ToolCallEvent,
-    TurnEnd, TurnInfo,
-};
+use crate::agent::Asker;
 use crate::config::{Action, Symbols, Tool};
+use crate::events::{
+    Answer, CallInfo, CallResult, CallState, EndReason, LIMIT_CHOICES, Limit, PERMISSION_CHOICES,
+    Permission, Question, QuestionKind, Reply, SessionEvent, ToolCallEvent, TurnEnd, TurnInfo,
+};
 use crate::permissions::{Decision, PartDecision, Reason};
 use crate::tools::{Details, PathDetails};
 
@@ -589,7 +589,7 @@ fn the_usage_line() {
 
 #[tokio::test]
 async fn ask_user_on_the_terminal() {
-    use crate::agent::{ASK_USER_CHOICES, AskCall, AskUser};
+    use crate::events::{ASK_USER_CHOICES, AskCall, AskUser};
     let arguments = serde_json::json!({
         "questions": [
             {"question": "Which database?", "header": "Database",
@@ -740,8 +740,8 @@ fn plain_output_leaves_out_escape_sequences() {
     r.event(&SessionEvent::TextDone {
         text: "answer\u{1b}]8;;https://x\u{1b}\\link\u{1b}]8;;\u{1b}\\".into(),
     });
-    r.event(&SessionEvent::TurnEnd(crate::agent::TurnEnd {
-        reason: crate::agent::EndReason::Done,
+    r.event(&SessionEvent::TurnEnd(crate::events::TurnEnd {
+        reason: crate::events::EndReason::Done,
         requests: 1,
         tool_calls: 0,
         input_tokens: 0,

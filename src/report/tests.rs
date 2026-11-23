@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::agent::{CallResult, ToolCallEvent, TurnEnd};
+use crate::events::{CallResult, ToolCallEvent, TurnEnd};
 use crate::tools::report::{Severity, check};
 
 fn running(id: &str, name: &str, summary: &str) -> SessionEvent {

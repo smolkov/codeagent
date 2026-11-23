@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use crate::agent::State;
+use crate::events::State;
 use crate::protocol::{GlobalStats, Range, SessionStatus};
 
 /// From this age on, the title says how old a global answer is.
