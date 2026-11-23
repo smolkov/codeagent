@@ -166,7 +166,7 @@ dependency this RFC removes.
    - Tests: `cargo test` unchanged.
 
 4. **Split the tests**
-   - Status: todo
+   - Status: done
    - Files: `src/turn/tests/`
    - Result: no test file is longer than 800 lines.
    - Tests: the same test names as before (see "Tests").

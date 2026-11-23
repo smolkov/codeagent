@@ -187,7 +187,7 @@ codeagent/
 │   │   ├── history.rs          messages and full tool outputs
 │   │   ├── prompt.rs           system prompt
 │   │   ├── system_prompt.md    system prompt text
-│   │   └── tests.rs            turns against a scripted provider
+│   │   └── tests/              turns against a scripted provider, by topic
 │   ├── events/                 Events: what the loop emits and asks
 │   │   ├── mod.rs              session events, `EventSink`
 │   │   └── question.rs         questions, answers, choices
