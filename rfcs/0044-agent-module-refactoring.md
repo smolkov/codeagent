@@ -153,7 +153,7 @@ dependency this RFC removes.
      the JSON is unchanged.
 
 2. **Rename to `turn`**
-   - Status: todo
+   - Status: done
    - Files: `src/agent/` → `src/turn/`, `Agent` → `Runner`, `asker.rs`,
      importers, `spec/architecture.md`, `rfcs/0036-agents.md`
    - Result: no `crate::agent` remains.

@@ -16,7 +16,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, Asker, CancelReason, ModelHandle, SkillsHandle, UserInput};
 use crate::config::Model;
 use crate::events::{Answer, EventSink, Question, Reply, SessionEvent, SessionRef, State};
 use crate::protocol::{
@@ -24,6 +23,7 @@ use crate::protocol::{
 };
 use crate::provider::Provider;
 use crate::skills::Active;
+use crate::turn::{Asker, CancelReason, ModelHandle, Runner, SkillsHandle, UserInput};
 
 use questions::{Pending, Questions};
 
@@ -40,7 +40,7 @@ pub struct Spec {
     /// Where it is saved; `None` keeps it in memory only.
     pub store: Option<Store>,
     /// With its history and session rules, if resumed.
-    pub agent: Agent,
+    pub agent: Runner,
     /// The event log so far, if resumed.
     pub log: Vec<SessionEvent>,
     /// Counted from the log, with its times.
@@ -296,7 +296,7 @@ impl Asker for SessionAsker {
 }
 
 struct Turn {
-    join: JoinHandle<Agent>,
+    join: JoinHandle<Runner>,
     cancel: CancellationToken,
 }
 
@@ -309,7 +309,7 @@ enum Wake {
     Msg(Option<Msg>),
     Ask(Option<AskMsg>),
     Event(SessionEvent),
-    TurnDone(Box<Result<Agent, JoinError>>),
+    TurnDone(Box<Result<Runner, JoinError>>),
 }
 
 enum Flow {
@@ -329,7 +329,7 @@ struct Actor {
     skills: Vec<Active>,
     cancel_reason: CancelReason,
     /// `None` while a turn has it.
-    agent: Option<Agent>,
+    agent: Option<Runner>,
     turn: Option<Turn>,
     state: State,
     queue: VecDeque<UserInput>,
@@ -732,7 +732,7 @@ impl Actor {
         true
     }
 
-    fn turn_done(&mut self, done: Result<Agent, JoinError>) -> Flow {
+    fn turn_done(&mut self, done: Result<Runner, JoinError>) -> Flow {
         self.drain_events();
         match done {
             Ok(agent) => {
@@ -798,7 +798,7 @@ fn for_client(event: &SessionEvent, answers: bool) -> SessionEvent {
     }
 }
 
-async fn join(turn: &mut Option<Turn>) -> Result<Agent, JoinError> {
+async fn join(turn: &mut Option<Turn>) -> Result<Runner, JoinError> {
     match turn {
         Some(turn) => (&mut turn.join).await,
         None => std::future::pending().await,

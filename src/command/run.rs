@@ -13,7 +13,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::common::{Input, task_text};
 use super::{Context, Execute};
-use crate::agent::{Agent, Asker, PolicyAsker, Setup, system_prompt};
 use crate::clock::today;
 use crate::complete;
 use crate::config;
@@ -29,6 +28,7 @@ use crate::sync::lock;
 use crate::text::{LineAsker, Renderer, unicode};
 use crate::tools::Env;
 use crate::tools::lsp::LspEnv;
+use crate::turn::{Asker, PolicyAsker, Runner, Setup, system_prompt};
 
 #[derive(Debug, Args)]
 pub struct Run {
@@ -119,7 +119,7 @@ impl Execute for Run {
         });
         let asker = asker(answering, prepared.place, prepared.unicode);
         let scratch = prepared.setup.env.workspace.scratch().cloned();
-        let agent = Agent::new(prepared.setup);
+        let agent = Runner::new(prepared.setup);
         if !prepared.skills.is_empty() {
             agent.skills().set(prepared.skills);
         }
@@ -293,7 +293,7 @@ fn asker(answering: Answering, place: String, unicode: bool) -> Box<dyn Asker> {
 
 /// Runs the one turn here, not in a server, on a runtime of its own.
 fn one_shot(
-    agent: Agent,
+    agent: Runner,
     task: String,
     asker: Box<dyn Asker>,
     unicode: bool,
@@ -320,7 +320,7 @@ pub fn answering(yes: bool, no_ask: bool, terminal: bool) -> Answering {
 /// Runs the turn: events to standard error, the answer or the report to
 /// standard output.
 async fn turn(
-    mut agent: Agent,
+    mut agent: Runner,
     task: String,
     asker: Box<dyn Asker>,
     unicode: bool,

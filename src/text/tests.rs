@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 
-use crate::agent::Asker;
 use crate::config::{Action, Symbols, Tool};
 use crate::events::{
     Answer, CallInfo, CallResult, CallState, EndReason, LIMIT_CHOICES, Limit, PERMISSION_CHOICES,
@@ -13,6 +12,7 @@ use crate::events::{
 };
 use crate::permissions::{Decision, PartDecision, Reason};
 use crate::tools::{Details, PathDetails};
+use crate::turn::Asker;
 
 use super::*;
 

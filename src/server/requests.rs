@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::agent::{Agent, Setup, UserInput, system_prompt};
 use crate::clock::{now_ms, now_secs, today};
 use crate::config::{self, Config, LoadOptions};
 use crate::events::{SessionEvent, State};
@@ -21,6 +20,7 @@ use crate::session::{self, SessionHandle, Spec};
 use crate::skills::{self, Active, Found as FoundSkills};
 use crate::tools::Env;
 use crate::tools::lsp::LspEnv;
+use crate::turn::{Runner, Setup, UserInput, system_prompt};
 
 use super::{Conn, Counted, Entry, Shared, Slot, broadcast, busy, check_name, error_lines, lock};
 
@@ -39,7 +39,7 @@ fn no_session(name: &str) -> ErrorReply {
 /// What a session needs from the configuration: its agent and where it
 /// works.
 struct Built {
-    agent: Agent,
+    agent: Runner,
     place: String,
     path: PathBuf,
     /// `provider/model`.
@@ -193,7 +193,7 @@ impl Shared {
         ));
         let place = ws.tilde(ws.root());
         let path = ws.root().to_path_buf();
-        let mut agent = Agent::new(Setup {
+        let mut agent = Runner::new(Setup {
             provider,
             model: model_config.clone(),
             model_name: model_ref.to_string(),

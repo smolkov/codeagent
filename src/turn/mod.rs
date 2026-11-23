@@ -1,6 +1,6 @@
 //! The agent loop: one turn of a session (see `spec/agent-loop.md`).
 //!
-//! [`Agent::run_turn`] sends the history to the model, streams the answer,
+//! [`Runner::run_turn`] sends the history to the model, streams the answer,
 //! checks and runs its tool calls, asks questions through an [`Asker`], and
 //! repeats until the model answers without tool calls. It knows no
 //! transport: everything it does goes out as [`SessionEvent`]s.
@@ -79,7 +79,7 @@ fn hide_in_details(secrets: &Redactor, details: &tools::Details) -> tools::Detai
         .unwrap_or_else(|| details.clone())
 }
 
-/// What a session gives its agent.
+/// What a session gives its runner.
 pub struct Setup {
     pub provider: Arc<dyn Provider>,
     pub model: Model,
@@ -144,7 +144,7 @@ impl ModelHandle {
 }
 
 /// The active skills of a session (RFC 0023). The session changes them
-/// while a turn may run; the agent takes the change before its next model
+/// while a turn may run; the runner takes the change before its next model
 /// request.
 #[derive(Clone, Default)]
 pub struct SkillsHandle(Arc<Mutex<(u64, Vec<crate::skills::Active>)>>);
@@ -188,7 +188,7 @@ impl CancelReason {
 }
 
 /// The state of a session that turns work on.
-pub struct Agent {
+pub struct Runner {
     cancel_reason: CancelReason,
     model: ModelHandle,
     limits: Limits,
@@ -270,8 +270,8 @@ struct CallIn {
     text: Option<String>,
 }
 
-impl Agent {
-    pub fn new(setup: Setup) -> Agent {
+impl Runner {
+    pub fn new(setup: Setup) -> Runner {
         let system = match setup.env.lsp.as_deref().filter(|l| l.offered()) {
             Some(lsp) => with_lsp(&setup.system, &lsp.languages()),
             None => setup.system,
@@ -280,7 +280,7 @@ impl Agent {
             Some(secrets) => with_secrets(&secrets.hide(&system)),
             None => system,
         };
-        Agent {
+        Runner {
             cancel_reason: CancelReason::default(),
             model: ModelHandle::new(setup.provider, setup.model, setup.model_name),
             limits: setup.limits,
@@ -372,7 +372,7 @@ impl Agent {
         self.history.push(role, content);
     }
 
-    /// Numbers questions from a counter shared with other agents, so that
+    /// Numbers questions from a counter shared with other runners, so that
     /// question ids are unique in the server.
     pub fn share_question_ids(&mut self, counter: Arc<AtomicU64>) {
         self.questions = counter;
@@ -765,7 +765,7 @@ impl Agent {
             Answer::Reply { answers } => ask_user::check_answers(&asked.questions, answers),
             _ => Ok(()),
         };
-        let stopped = |agent: &Agent| {
+        let stopped = |agent: &Runner| {
             let (text, state) = Stop::Cancelled.not_run(agent.cancel_reason.get().as_deref());
             (ToolOutput::error(text), state, Some(Stop::Cancelled))
         };

@@ -418,7 +418,7 @@ request is needed for running sessions.
 | `src/agents/` (new) | `mod.rs` (`Agent`, `Found`, finding and shadowing, the built-in agents), `parse.rs` (keys, model reference, permission mapping), `tests.rs`. |
 | `src/config/` | `[agents]`: `dirs`, `default_dirs`, `default`; rejected in a project file. |
 | `src/permissions/` | `Source::Agent(name)`; the agent's rules as one more layer of the session's rules, replaced on each change. |
-| `src/agent/` | The prompt block; tools left out; `temperature` and `steps`; `agent_changed` replay. |
+| `src/turn/` | The prompt block; tools left out; `temperature` and `steps`; `agent_changed` replay. |
 | `src/session/`, `src/server/requests.rs`, `src/protocol/` | Requests, event, `SessionInfo` fields. |
 | `src/tui/` | `view/agents.rs` (the box), `app.rs` (inputs and effects), `commands.rs`, `keys.rs` (`Shift-Tab` in input focus), the status row and the session list column. |
 | `src/command/` | `agents.rs`, `--agent` for `new`, `run`, `chat`; `/agent` in `chat`; `ls` column. |
@@ -471,7 +471,7 @@ None. The frontmatter reader stays hand-written: no YAML crate.
     of range.
   - Permissions: each row of the mapping table; `allow` ignored with the
     warning; a bad command pattern left out with a warning.
-- `src/agent/tests.rs`:
+- `src/turn/tests/`:
   - `build` gives today's prompt byte for byte.
   - `analyst` adds its block before the skills.
   - `plan` leaves out `edit_file` and `write_file`, and `echo x > f` is
@@ -520,7 +520,7 @@ Each step leaves a working, tested state.
 
 3. **Agents in the session**
    - Status: todo
-   - Files: `src/agent/`, `src/permissions/`, `src/session/`,
+   - Files: `src/turn/`, `src/permissions/`, `src/session/`,
      `src/server/requests.rs`, `src/protocol/` (version 11),
      `spec/agent-loop.md`, `spec/architecture.md`, `spec/sessions.md`
    - Result: `set_agent` changes the prompt, model, temperature, limit,

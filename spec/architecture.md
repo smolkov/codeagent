@@ -50,7 +50,7 @@ Statements marked **(assumption)** need a decision from the user.
 | Permissions | Rule matching, path resolution, command splitting, the decision and its reason. | Config | [`config.md`](config.md), "Permissions" |
 | Context | System prompt, project instructions, history size and truncation. | Config | `context.md` (planned) |
 | Events | Session events and questions, as the loop emits them and sessions, the protocol and clients pass them on. | Tools (question details) | [`agent-loop.md`](agent-loop.md), "Events"; [`sessions.md`](sessions.md), "Questions" |
-| Agent loop | One turn: requests, streaming, tool calls, limits, cancellation, questions. | Provider, tools, permissions, context, events | [`agent-loop.md`](agent-loop.md) |
+| Agent loop | One turn (`src/turn/`, `Runner`): requests, streaming, tool calls, limits, cancellation, questions. | Provider, tools, permissions, context, events | [`agent-loop.md`](agent-loop.md) |
 | Session | State (`idle`, `working`, `waiting`), history, model, session rules, open question, event log, message queue. | Agent loop | [`sessions.md`](sessions.md) |
 | Server | Socket, session registry, start on demand, idle exit, config reload; the LSP pool. | Session, protocol, LSP | [`sessions.md`](sessions.md), "Server" |
 | Protocol | Client–server messages, framing, version handshake. | — | [Protocol](#protocol) |
@@ -173,8 +173,8 @@ codeagent/
 │   │   ├── work.md             the frame of the task
 │   │   └── tests.rs
 │   ├── context/                system prompt, history, truncation        planned
-│   ├── agent/                  Agent loop (agent-loop.md)
-│   │   ├── mod.rs              `Agent::run_turn`: requests, tool calls, limits
+│   ├── turn/                   Agent loop (agent-loop.md)
+│   │   ├── mod.rs              `Runner::run_turn`: requests, tool calls, limits
 │   │   ├── stream.rs           collecting a streamed answer
 │   │   ├── asker.rs            `Asker`, `PolicyAsker`
 │   │   ├── input.rs            the user's message: text and images

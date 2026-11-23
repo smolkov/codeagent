@@ -38,12 +38,12 @@ provider and model, the permissions, the session rules and the workspace.
 Session rules added by an "always" answer during the turn apply to the
 following calls of the same turn.
 
-In Rust (`src/agent/`):
+In Rust (`src/turn/`):
 
 ```rust
-impl Agent {
+impl Runner {
     /// History, model, limits, permissions with session rules, workspace.
-    pub fn new(setup: Setup) -> Agent;
+    pub fn new(setup: Setup) -> Runner;
 
     /// Runs one turn and returns how it ended. Events go to `events`;
     /// questions are answered through `asker`.
@@ -245,7 +245,7 @@ The prompt gets a bullet before the one about focused changes:
 ### System prompt
 
 The first version has a short, fixed system prompt. Its text lives in the
-code (`src/agent/system_prompt.md`, built in with `include_str!`) and gets
+code (`src/turn/system_prompt.md`, built in with `include_str!`) and gets
 these values filled in:
 
 | Value | Example |

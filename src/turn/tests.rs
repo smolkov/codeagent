@@ -123,7 +123,7 @@ struct Fixture {
     _tmp: tempfile::TempDir,
     root: std::path::PathBuf,
     script: Arc<Script>,
-    agent: Agent,
+    agent: Runner,
 }
 
 impl Fixture {
@@ -165,7 +165,7 @@ impl Fixture {
             ..Script::default()
         });
         let system = system_prompt(&workspace, "2026-11-01");
-        let agent = Agent::new(Setup {
+        let agent = Runner::new(Setup {
             provider: script.clone(),
             model: Model {
                 name: "m".into(),

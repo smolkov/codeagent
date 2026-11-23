@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 
-use crate::agent::Asker;
 use crate::events::{Question, Reply};
+use crate::turn::Asker;
 
 use super::dialog::{Dialog, Step};
 use super::question::render_question;
