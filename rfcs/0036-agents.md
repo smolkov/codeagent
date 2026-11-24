@@ -16,7 +16,9 @@
 
 An **agent** is a named role for a session: a description, instructions
 for the model, and optionally a model, a temperature, a step limit and
-stricter permissions. `codeagent` reads agents in OpenCode's format from
+permissions of its own. An agent from the user's own directories may
+widen permissions; one that comes with the repository can only tighten
+them. `codeagent` reads agents in OpenCode's format from
 `.opencode/agents/` in the workspace and from `~/.config/opencode/agents/`,
 so files a user already has for OpenCode work unchanged. It ships two
 agents of its own: `build` (today's behaviour) and `plan` (no edits).
@@ -57,8 +59,10 @@ In:
 - The built-in agents `build` and `plan`.
 - One agent per session: choosing, switching, saving and resuming it.
 - What an agent changes: the system prompt, the model, the temperature,
-  the step limit, the tools offered and the permissions, which an agent can
-  only tighten.
+  the step limit, the tools offered and the permissions: widened only by
+  agents from the user's own directories, tightened by any agent.
+- Permissions written in OpenCode's keys, and in a `codeagent` key with
+  the syntax of `[permissions]` in the config file.
 - TUI: the `/agent` box with its Agents and Running tabs, `/agent NAME`,
   `Shift-Tab`, the status row and the session list column.
 - `codeagent agents`, and `--agent` for `new`, `run` and `chat`.
@@ -117,6 +121,7 @@ The body, everything after the frontmatter, is the agent's instructions.
 | `permission` (deprecated in OpenCode) | table | See [Permissions](#permissions). |
 | `permissions` | list of `{action, resource, effect}` | See [Permissions](#permissions). |
 | `tools` (deprecated in OpenCode) | table `name: false` | The tool is not offered. See [Permissions](#permissions). |
+| `codeagent` | table | Keys for `codeagent` only; OpenCode ignores them. `codeagent.permissions` holds rules in the syntax of the config file. See [Permissions](#permissions). |
 | `hidden` | `true` / `false` | Not listed, and not part of the `Shift-Tab` round; `/agent NAME` still works. |
 | `disable`, `disabled` | `true` / `false` | The file is passed over, as if it were not there. |
 | `color` | `#rrggbb` | The agent's name in the status row and in the box. Ignored with `NO_COLOR` or a theme without colours. |
@@ -125,12 +130,16 @@ The body, everything after the frontmatter, is the agent's instructions.
 #### Reading the file
 
 The frontmatter reader of skills (`src/skills/parse.rs`) moves to
-`src/frontmatter.rs` and is used by both. It gains three things, which
+`src/frontmatter.rs` and is used by both. It gains four things, which
 skills accept as well:
 
 - **Nested tables:** indented `key: value` lines below a `key:` line, up
-  to three levels deep. They are read as dotted keys, e.g. `permission.edit`
-  and `permission.bash.git log*`. A quoted key keeps its spaces and `*`.
+  to four levels deep. They are read as dotted keys, e.g. `permission.edit`,
+  `permission.bash.git log*` and
+  `codeagent.permissions.allow.run_command`. A quoted key keeps its spaces
+  and `*`.
+- **Inline lists of strings:** `["cargo test", "git log"]`, with quoted
+  items, on one line, for the pattern lists of `codeagent.permissions`.
 - **Lists of tables:** `- key: value` items with indented keys, for
   `permissions`.
 - **A wider closing line:** a line of three or more `-` closes the
@@ -223,29 +232,98 @@ Act as a forensic code analyst …
 
 ### Permissions
 
-An agent can only make permissions **stricter**. That holds wherever its
-file comes from, because the file is written for OpenCode and the user
-may never have read it as a `codeagent` configuration.
+An agent brings rules of its own. What it may do with them depends on
+where its file was found:
+
+| Source | May tighten (`ask`, `deny`, tools left out) | May widen (`allow` rules, a looser tool default) |
+|--------|-----|-----|
+| `config` (`agents.dirs`) | yes | yes |
+| `user` (`~/.config/opencode/agent(s)`) | yes | yes |
+| `project` (`<workspace>/.opencode/agent(s)`) | yes | no: ignored, with a warning |
+| `built-in` | yes | no; `build` and `plan` need none |
+
+- The user's own directories are trusted as the user file is: the user
+  put the file there. A file in the workspace comes with the repository,
+  so it follows the rule of project files (`spec/config.md`, "Project
+  files"): only stricter.
+- Trust follows the real path. A file found in a user directory whose
+  path, after links are resolved, lies inside the workspace counts as
+  `project`. A repository cannot gain trust through a link the user made
+  to it.
+- An agent that widens anything is marked `widens permissions` in the box
+  and in `codeagent agents`, so the user sees it before choosing it.
+
+#### OpenCode keys
 
 | Agent file | `codeagent` |
 |------------|-------------|
-| `tools: { write: false }`, `edit: false`, `bash: false`, `read`, `glob`, `grep`, `list` | The matching tools are left out of the request: `write_file`; `edit_file`; `run_command`; `read_file`; `search_files`; `list_files`. Unknown tool names are ignored. |
-| `permission.edit: deny` / `ask` | A rule `deny edit(**)` / `ask edit(**)` for the session while the agent runs. |
-| `permission.bash: deny` / `ask` | `deny` / `ask run_command(*)`. |
+| `tools: { write: false }`, `edit: false`, `bash: false`, `read`, `glob`, `grep`, `list` | The matching tools are left out of the request: `write_file`; `edit_file`; `run_command`; `read_file`; `search_files`; `list_files`. Unknown tool names are ignored. `true` is ignored. |
+| `permission.edit: allow` / `ask` / `deny` | A rule `allow` / `ask` / `deny edit(**)` for the session while the agent runs. |
+| `permission.bash: allow` / `ask` / `deny` | `allow` / `ask` / `deny run_command(*)`. |
 | `permission.bash."git push*": deny` | `deny run_command(git push*)`: the OpenCode pattern is read as a command pattern (words, globs). A pattern that cannot be read gives a warning and is left out. |
 | `permission.webfetch`, `websearch`, `skill`, `external_directory`, `doom_loop` | Ignored: `codeagent` has no such tool, or a boundary of its own. |
 | `permissions: [{action: shell, resource: "rm *", effect: deny}]` | As above: `shell` → `run_command`, `edit` → `edit`, `read` / `glob` / `grep` → `read`, `subagent` ignored. |
-| any `allow` | Ignored, and listed among the agent's warnings: `allow rules of agents are not used; add them to your config file`. |
 
-- The rules have the source `agent analyst` (`Source::Agent`). They are
-  checked with the others (deny before ask before allow), so they apply on
-  top of the user's and the project's rules. The question says why:
-  `asks: rule ask run_command(*) (agent analyst)`.
+An `allow` from a `project` agent is left out and listed among the
+agent's warnings: `allow rules of project agents are not used; add them
+to your config file`.
+
+#### `codeagent` keys
+
+`codeagent.permissions` has the syntax of `[permissions]` in the config
+file (`spec/config.md`, "Permissions"): tool defaults, and the tables
+`allow`, `ask` and `deny` with a tool or a group as key and a list of
+patterns as value.
+
+```markdown
+---
+description: Implements changes in Rust, runs the tests
+codeagent:
+  permissions:
+    run_command: ask
+    edit_file: allow
+    allow:
+      run_command: ["cargo build", "cargo test", "git log", "git diff"]
+    deny:
+      run_command: ["git push"]
+      edit: [".git/**", "Cargo.lock"]
+---
+```
+
+- The keys are checked as in the config file: an unknown tool or group,
+  an action other than `allow`, `ask`, `deny`, or a pattern that cannot be
+  read gives a warning naming the file and line, and only that key is
+  left out. The agent still loads. `ask_user`, `extra_dirs`,
+  `builtin_except` and `lsp` are not allowed here; they belong to the
+  config file.
+- A `project` agent may only set tool defaults to `ask` or `deny`, and
+  may only have the `ask` and `deny` tables; anything else gets the
+  warning above and is left out.
+- Detailed rules (`rules` with `except` and `message`) are not read here;
+  see open question 7.
+- Both kinds of keys may be in one file. Their rules are added together.
+
+#### How the rules combine
+
+- The rules have the source `agent analyst` with file and line
+  (`Source::Agent`). They are checked with the others in the usual order
+  (deny before ask before allow), so an agent's `allow` never overrides a
+  `deny` or `ask` of the user file, the project file, the built-in rules or
+  another key of the agent. The question says why:
+  `asks: rule ask run_command(*) (agent analyst, analyst.md:9)`.
+- Tool defaults: while a trusted agent runs, its tool default replaces the
+  user file's. A project file's and a project agent's tool defaults can
+  still only tighten: the stricter value wins (`deny` over `ask` over
+  `allow`).
+- The rules apply only while the agent is set. Changing the agent replaces
+  them; `build` has none.
 - Session rules from "always" stay with the session when the agent
   changes. An agent's `deny` and `ask` rules still win over them.
 - **(proposal)** OpenCode's "the last matching rule wins" order is not
   kept. In `codeagent` a `deny` always wins, and that is simpler to explain
-  than two orders.
+  than two orders. An OpenCode file that writes `"*": deny` and then
+  `"git log*": allow` therefore denies `git log`; the box lists such an
+  `allow` that can never apply among the agent's warnings.
 
 ### Model and limits
 
@@ -275,9 +353,14 @@ may never have read it as a `codeagent` configuration.
   session replays it and runs on the saved agent, even when the file
   changed or is gone (shown as `changed on disk` or `not found any more`,
   as for skills).
-- `codeagent export` and `codeagent import` carry the event. Its rules
-  are only `deny` and `ask`, so importing them cannot widen anything; see
-  RFC 0035.
+- A resumed session keeps the agent's rules as saved, `allow` rules too:
+  they were read from a file the user trusted when the agent was set.
+- `codeagent export` and `codeagent import` carry the event. An import
+  keeps the agent's `deny` and `ask` rules and drops its `allow` rules and
+  any tool default looser than the user file's, with a notice
+  (`agent analyst: 3 allow rules of the imported session not used`). An
+  imported session comes from elsewhere, so it cannot widen anything; see
+  RFC 0035. Setting the agent again reads the local file with its trust.
 
 ### TUI
 
@@ -318,7 +401,7 @@ built-in
   ·reviewer   subagent: not supported yet
 
 analyst · project · model: session's (anthropic/sonnet) · tools: all · rules: deny edit(**)
-⚠ 1 warning: developer.md: allow rules of agents are not used
+⚠ 1 warning: developer.md: allow rules of project agents are not used
 Enter select ─ Tab running ─ Esc cancel
 ──────────────────────────────────────────────────────────────────────────────
 ```
@@ -327,7 +410,9 @@ Enter select ─ Tab running ─ Esc cancel
   box. Shadowed agents are dim and name the one that wins; subagents are
   dim and cannot be chosen.
 - The line below the list shows the selected agent: name, source, model,
-  the tools left out, its rules, and `changed on disk` when that applies.
+  the tools left out, its rules, `widens permissions` when a trusted agent
+  has `allow` rules or a looser tool default, and `changed on disk` when
+  that applies.
 - `Enter` sets the selected agent for the session (`set_agent`) and closes
   the box. On the current agent it only closes.
 - Typed keys edit the filter (name and description).
@@ -404,7 +489,7 @@ Version 11.
 |---------|---------|
 | request `agents` | `session`; answer `Agents(AgentsInfo)`: the agents found (name, description, mode, source, directory, file, model, tools left out, rules, hidden, shadowed by, changed on disk), the session's current agent, and the warnings. |
 | request `set_agent` | `session`, `name`. Resumes a saved session, as `set_model` does. Answer: the new `AgentsInfo`. |
-| event `agent_changed` | `name`, `from`, `file`, `text`, `model`, `temperature`, `steps`, `tools` (left out), `rules`. In the log, so resume and export carry it. |
+| event `agent_changed` | `name`, `from`, `file`, `source` (`config`, `user`, `project`, `built-in`), `text`, `model`, `temperature`, `steps`, `tools` (left out), `defaults` (tool defaults), `rules` (`allow` ones too, each with file and line). In the log, so resume and export carry it. |
 | `SessionInfo` | New fields `agent` (name), `activity` (the activity line text or none), `turn_started` (seconds since 1970, or `0` when idle), `tokens` and `cost` (totals). Defaults for an older server: empty, none and `0`. |
 
 `list` already returns every session. The Running tab uses it, so no new
@@ -415,9 +500,9 @@ request is needed for running sessions.
 | Place | Change |
 |-------|--------|
 | `src/frontmatter.rs` | The reader, moved from `src/skills/parse.rs`, with nested tables, lists of tables and the wider closing line. |
-| `src/agents/` (new) | `mod.rs` (`Agent`, `Found`, finding and shadowing, the built-in agents), `parse.rs` (keys, model reference, permission mapping), `tests.rs`. |
+| `src/agents/` (new) | `mod.rs` (`Agent`, `Found`, finding and shadowing, the built-in agents, trust by real path), `parse.rs` (keys, model reference, permission mapping of OpenCode keys), `permissions.rs` (`codeagent.permissions`, read with the rule parser of `src/config/`; widening left out for `project`), `tests.rs`. |
 | `src/config/` | `[agents]`: `dirs`, `default_dirs`, `default`; rejected in a project file. |
-| `src/permissions/` | `Source::Agent(name)`; the agent's rules as one more layer of the session's rules, replaced on each change. |
+| `src/permissions/` | `Source::Agent(name, file, line)`; the agent's rules and tool defaults as one more layer of the session's rules, replaced on each change. |
 | `src/turn/` | The prompt block; tools left out; `temperature` and `steps`; `agent_changed` replay. |
 | `src/session/`, `src/server/requests.rs`, `src/protocol/` | Requests, event, `SessionInfo` fields. |
 | `src/tui/` | `view/agents.rs` (the box), `app.rs` (inputs and effects), `commands.rs`, `keys.rs` (`Shift-Tab` in input focus), the status row and the session list column. |
@@ -436,7 +521,8 @@ None. The frontmatter reader stays hand-written: no YAML crate.
   tables, lists and the wider closing line.
 - `spec/config.md`: "Files" gains `[agents]` (user file only); a new
   "Agents" section; "Checking order" names the agent's rules and their
-  source.
+  source, and how an agent's tool defaults combine with the files';
+  "Project files" says that project agents follow the same rule.
 - `spec/agent-loop.md`: "System prompt" gains the agent block; "Limits"
   gains `steps`.
 - `spec/tui.md`: "Boxes" lists the agent box; a new "Agents" section with
@@ -448,8 +534,9 @@ None. The frontmatter reader stays hand-written: no YAML crate.
   `agent_changed`, the `SessionInfo` fields, version 11.
 - `spec/sessions.md`, "Persistence": `agent_changed` in the log.
 - `spec/security.md` (RFC 0035), if built first: agent files as an entry
-  point from the repository; their guard is the user's choice and the
-  "only stricter" rule.
+  point from the repository; their guard is the user's choice, the "only
+  stricter" rule for `project` agents, trust by real path, and imports
+  dropping `allow` rules.
 - `readme.md`: an "Agents" section with an example file and the keys;
   `todo.md`, `CHANGELOG.md`.
 
@@ -469,8 +556,17 @@ None. The frontmatter reader stays hand-written: no YAML crate.
   - Keys: a model found by reference and by `id`, an unknown model with its
     warning, `#variant` ignored, `steps` and `maxSteps`, `temperature` out
     of range.
-  - Permissions: each row of the mapping table; `allow` ignored with the
-    warning; a bad command pattern left out with a warning.
+  - Permissions: each row of the mapping table; a bad command pattern
+    left out with a warning.
+  - Trust: an `allow` of a `user` or `config` agent becomes a rule; an
+    `allow` of a `project` agent is left out with the warning; a link from
+    a user directory to a file in the workspace counts as `project`;
+    `widens permissions` is set only for a trusted agent with `allow`
+    rules or a looser default.
+  - `codeagent.permissions`: tool defaults, the three tables, groups;
+    an unknown tool, a bad action and `extra_dirs` each give a warning and
+    leave only that key out; OpenCode and `codeagent` keys in one file add
+    up.
 - `src/turn/tests/`:
   - `build` gives today's prompt byte for byte.
   - `analyst` adds its block before the skills.
@@ -478,12 +574,16 @@ None. The frontmatter reader stays hand-written: no YAML crate.
     denied.
   - `steps: 2` asks the limit question after two requests.
   - A change during a turn applies from the next request.
-- `src/permissions/tests.rs`: an agent's `deny` wins over a session `allow`;
-  the reason names `agent analyst`.
+- `src/permissions/tests.rs`: an agent's `deny` wins over a session
+  `allow`; a user file `deny` and `ask` win over an agent's `allow`; a
+  trusted agent's tool default replaces the user file's, a project file's
+  stricter default still wins; the reason names `agent analyst` with file
+  and line.
 - `src/server/tests.rs`:
   - `agents` and `set_agent`; `agent_changed` reaches all clients; the
     model changes with the agent.
-  - Resume and export or import keep the agent; a log of protocol 10
+  - Resume and export or import keep the agent; resume keeps its `allow`
+    rules, import drops them with the notice; a log of protocol 10
     resumes as `build`.
   - `SessionInfo` has the activity and the turn start.
 - `src/config/tests.rs`: `[agents]` in a project file is a load error; an
@@ -567,11 +667,22 @@ Each step leaves a working, tested state.
   would be cleaner to check, but users would have to write the same agent
   twice. Rejected: read OpenCode's files, and add `agents.dirs` for more
   places.
-- **Let agents widen permissions, at least from the user's own
-  directory.** It matches OpenCode. But `~/.config/opencode/agents` was
-  written for another program, with its defaults. An `allow bash: "*"`
-  there would silently turn off every question in `codeagent`. Rejected.
-  `allow` rules belong in `codeagent`'s config.
+- **Agents only tighten, from every directory.** Safe, but an agent could
+  not carry the commands its role needs (`cargo test` for a developer,
+  `git log` for an analyst); the user would keep them in the config file,
+  where they apply to every agent. Rejected for the user's own
+  directories; kept for `project` agents.
+- **Agents widen from every directory, as in OpenCode.** A cloned
+  repository could then turn off questions as soon as the user picks its
+  agent. Rejected.
+- **Widen only for agents named in the config (`[agents] trusted`).**
+  Safer for files written for OpenCode, but one more list to keep in sync
+  with the files. Rejected in favour of trust by directory and the
+  `widens permissions` mark; see open question 6.
+- **Only a `codeagent` syntax, or only OpenCode's keys.** OpenCode's keys
+  keep existing files working; the `codeagent` key gives the full rule
+  syntax (groups, path patterns, tool defaults) without a mapping, and
+  OpenCode ignores it. Both are read.
 - **A separate "running agents" box, apart from the session list.** The
   session list is about managing sessions (rename, delete, filter, saved
   ones). The Running tab is about watching what works now. They share the
@@ -598,3 +709,14 @@ Each step leaves a working, tested state.
    Proposal: no; a project can only bring files, and the user chooses.
 5. Is `build` the right name for the default agent, matching OpenCode, or
    should it be `default`? Proposal: `build`.
+6. Should OpenCode `allow` rules in `~/.config/opencode/agents` count?
+   Those files were written for OpenCode, with its defaults; an
+   `allow bash: "*"` there turns off every `run_command` question that the
+   user file does not keep with `ask` or `deny`. Proposal: yes, because the
+   user put the file there, with the `widens permissions` mark in the box
+   and a notice when such an agent is set
+   (`agent analyst widens permissions: allow run_command(*)`).
+7. Should `codeagent.permissions` also read detailed rules (`rules`, with
+   `except` and `message`)? They need lists of tables four levels deep in
+   the hand-written frontmatter reader. Proposal: not in this RFC; agents
+   that need them use the by-action tables, and a later RFC can add them.
