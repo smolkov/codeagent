@@ -228,7 +228,7 @@ pub fn search_dirs(
     if !config.default_dirs {
         return dirs;
     }
-    for sub in [".opencode", ".claude", ".agents"] {
+    for sub in [".codeagent", ".opencode", ".claude", ".agents"] {
         dirs.push(SearchDir {
             path: workspace.join(sub).join("skills"),
             source: Source::Project,
@@ -239,10 +239,12 @@ pub fn search_dirs(
         .map(Path::to_path_buf)
         .or_else(|| home.map(|h| h.join(".config")));
     if let Some(base) = config_home {
-        dirs.push(SearchDir {
-            path: base.join("opencode").join("skills"),
-            source: Source::User,
-        });
+        for sub in ["codeagent", "opencode"] {
+            dirs.push(SearchDir {
+                path: base.join(sub).join("skills"),
+                source: Source::User,
+            });
+        }
     }
     if let Some(home) = home {
         for sub in [".claude", ".agents"] {

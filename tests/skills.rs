@@ -97,7 +97,7 @@ fn list_as_json() {
         skills[2]["shadowed_by"].as_str().unwrap(),
         env.work().join(".agents/skills/pdf").to_str().unwrap()
     );
-    assert_eq!(value["dirs"].as_array().unwrap().len(), 7);
+    assert_eq!(value["dirs"].as_array().unwrap().len(), 9);
     assert_eq!(value["warnings"].as_array().unwrap().len(), 1);
 }
 
@@ -109,10 +109,13 @@ fn nothing_found() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let text = stdout(&out);
     assert!(
-        text.starts_with("no skills found; searched:\n  .opencode/skills\n"),
+        text.starts_with("no skills found; searched:\n  .codeagent/skills\n  .opencode/skills\n"),
         "{text}"
     );
-    assert!(text.contains("  ~/config/opencode/skills\n"), "{text}");
+    assert!(
+        text.contains("  ~/config/codeagent/skills\n  ~/config/opencode/skills\n"),
+        "{text}"
+    );
 }
 
 #[test]

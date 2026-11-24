@@ -75,18 +75,22 @@ Directories, highest priority first:
 | Order | Directory | Source |
 |-------|-----------|--------|
 | 1 | each entry of `skills.dirs`, in the order written | `config` |
-| 2 | `<workspace>/.opencode/skills` | `project` |
-| 3 | `<workspace>/.claude/skills` | `project` |
-| 4 | `<workspace>/.agents/skills` | `project` |
-| 5 | `~/.config/opencode/skills` | `user` |
-| 6 | `~/.claude/skills` | `user` |
-| 7 | `~/.agents/skills` | `user` |
+| 2 | `<workspace>/.codeagent/skills` | `project` |
+| 3 | `<workspace>/.opencode/skills` | `project` |
+| 4 | `<workspace>/.claude/skills` | `project` |
+| 5 | `<workspace>/.agents/skills` | `project` |
+| 6 | `~/.config/codeagent/skills` | `user` |
+| 7 | `~/.config/opencode/skills` | `user` |
+| 8 | `~/.claude/skills` | `user` |
+| 9 | `~/.agents/skills` | `user` |
 
-- Rows 2 to 7 are the default directories; `skills.default_dirs = false`
+- Rows 2 to 9 are the default directories; `skills.default_dirs = false`
   leaves them out ([`config.md`](config.md), "Skills").
+- `codeagent`'s own directories come first in each group, so its skills
+  win over skills of the same name for other agents.
 - `~/.config` is `$XDG_CONFIG_HOME` when it is set to an absolute path.
-  That applies to `opencode` only; `~/.claude` and `~/.agents` are always in
-  the home directory.
+  That applies to `codeagent` and `opencode` only; `~/.claude` and
+  `~/.agents` are always in the home directory.
 - The workspace directories are those of the workspace itself; parent
   directories are not searched.
 - Within a directory, skills are in the order of their directory names.

@@ -531,9 +531,9 @@ description: Steps before tagging a release of a Rust crate.
 ```
 
 `codeagent` finds skills in the directories of your user file's `[skills] dirs`,
-then in `.opencode/skills`, `.claude/skills` and `.agents/skills` of the
-workspace, then in `~/.config/opencode/skills`, `~/.claude/skills` and
-`~/.agents/skills`, also in subdirectories (`synced/<id>/<skill>/`). When
+then in `.codeagent/skills`, `.opencode/skills`, `.claude/skills` and
+`.agents/skills` of the workspace, then in `~/.config/codeagent/skills`,
+`~/.config/opencode/skills`, `~/.claude/skills` and `~/.agents/skills`, also in subdirectories (`synced/<id>/<skill>/`). When
 two skills have the same name, the earlier
 directory wins. `codeagent skills` lists what it finds, and why a file is
 skipped.

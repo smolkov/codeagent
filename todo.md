@@ -304,6 +304,8 @@ Milestones and their order: the "Next milestones" part below.
       `skills_changed` in the log, kept text on resume; protocol 9.
 - [x] TUI `/skills` box and `/skills NAME`, value list, status box line.
 - [x] `/skills` in `codeagent chat`; `codeagent run --skill`, `codeagent new --skill`.
+- [x] `codeagent`'s own directories: `.codeagent/skills` and
+      `~/.config/codeagent/skills`, first in their groups.
 - [ ] Tab completion of skill names for `--skill`.
 - [ ] Try the box with real skill directories of OpenCode and Claude Code.
 

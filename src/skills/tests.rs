@@ -46,9 +46,11 @@ fn the_order_of_all_directories() {
     let dirs = [
         a.clone(),
         b.clone(),
+        p.ws.join(".codeagent/skills"),
         p.ws.join(".opencode/skills"),
         p.ws.join(".claude/skills"),
         p.ws.join(".agents/skills"),
+        p.home.join(".config/codeagent/skills"),
         p.home.join(".config/opencode/skills"),
         p.home.join(".claude/skills"),
         p.home.join(".agents/skills"),
@@ -79,6 +81,8 @@ fn the_order_of_all_directories() {
             Source::Project,
             Source::Project,
             Source::Project,
+            Source::Project,
+            Source::User,
             Source::User,
             Source::User,
             Source::User
@@ -86,11 +90,11 @@ fn the_order_of_all_directories() {
     );
     assert_eq!(found.get("same").unwrap().description, "from 0");
     let same: Vec<&Skill> = found.skills.iter().filter(|s| s.name == "same").collect();
-    assert_eq!(same.len(), 8);
+    assert_eq!(same.len(), 10);
     for s in same.iter().skip(1) {
         assert_eq!(s.shadowed_by.as_deref(), Some(a.join("same").as_path()));
     }
-    assert_eq!(found.names().len(), 9);
+    assert_eq!(found.names().len(), 11);
     assert!(found.warnings.is_empty(), "{:?}", found.warnings);
 }
 
@@ -110,13 +114,15 @@ fn only_configured_directories() {
 }
 
 #[test]
-fn xdg_config_home_moves_opencode_only() {
+fn xdg_config_home_moves_codeagent_and_opencode_only() {
     let p = places();
     let xdg = p.home.join("xdg");
     let dirs = search_dirs(&Skills::default(), &p.ws, Some(&p.home), Some(&xdg));
     let paths: Vec<PathBuf> = dirs.into_iter().map(|d| d.path).collect();
+    assert!(paths.contains(&xdg.join("codeagent/skills")));
     assert!(paths.contains(&xdg.join("opencode/skills")));
     assert!(paths.contains(&p.home.join(".claude/skills")));
+    assert!(!paths.contains(&p.home.join(".config/codeagent/skills")));
     assert!(!paths.contains(&p.home.join(".config/opencode/skills")));
 }
 
