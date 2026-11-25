@@ -30,7 +30,7 @@ wording in the spec. The plan the agent writes before each task (see
 
 ## Process
 
-1. Write `rfcs/NNNN-short-name.md` from the [template](#template), with
+1. Write `rfcs/NNNN-short-name.md` from the [template](template.md), with
    status `draft`. `NNNN` is the next free number, four digits; the
    first line of the list under the title repeats it: `- RFC: NNNN`.
 2. Discuss and change it until the open questions are answered or moved
@@ -55,62 +55,8 @@ stays in the directory with its reason.
 
 ## Template
 
-```markdown
-# Title
-
-- RFC: NNNN
-- Status: draft
-- Milestone: name in [`todo.md`](../todo.md), if any
-- Spec: spec files and sections it is based on or changes
-
-## Summary
-
-One paragraph: what changes.
-
-## Motivation
-
-Why now; what is missing or broken without it.
-
-## Scope
-
-In and out of this RFC.
-
-## Design
-
-Modules, types, data flow, decisions. Mark choices the spec does not make
-with **(proposal)**.
-
-## Dependencies
-
-New crates and why (omit if none).
-
-## Spec changes
-
-One line per spec file: the file, the section, what changes in a few
-words. The design is not restated here; the spec text is written when
-the RFC is built.
-
-## Implementation plan
-
-Steps in build order. Each step leaves a working, tested state. Its
-status is `todo`, `in progress` or `done`; it is updated in the same change
-that builds the step, and a step is `done` only when its tests pass. The
-tests of each step are named in it; there is no separate testing section.
-
-1. **Name**
-   - Status: todo
-   - Files: Files created or changed
-   - Result: What works after it
-   - Tests: What is tested, and how
-
-## Alternatives
-
-Other designs and why they were not chosen.
-
-## Open questions
-
-Decisions still needed from the user.
-```
+[`template.md`](template.md) is the start of every RFC: copy it to
+`rfcs/NNNN-short-name.md` and fill in its sections.
 
 Write like the spec: short sentences, plain words, no numbers in headings.
 Aim for about 150 lines: an RFC is read in full by whoever builds it, so
@@ -166,3 +112,6 @@ Sections that do not apply may be left out.
 | [0042](0042-model-loads-skills.md) | The model turns on skills | draft |
 | [0043](0043-grouped-tool-calls.md) | Grouped tool calls | done |
 | [0044](0044-agent-module-refactoring.md) | Refactoring the agent module | done |
+| [0045](0045-undo.md) | Undo: snapshots of the conversation and the files | draft |
+| [0046](0046-missing-tools.md) | Missing tools: task list, several edits, move and delete, fetch, background commands | draft |
+| [0047](0047-image-generation.md) | Images from text: the `generate_image` tool | draft |

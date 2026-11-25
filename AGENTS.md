@@ -8,7 +8,7 @@
 |--------------------------|----------------------------------------------------------------|
 | `spec/`                  | Source of truth for behaviour, one file per topic.Keep in sync with the code.|
 | `spec/readme.md`         | Start of the specification: purpose, goals, terms; it is the source of truth for `codeagent`. |
-| `rfcs/`                  | Proposals for a change before it is built, one file each; process, template, statuses and index in `rfcs/readme.md`. A `done` RFC is history, not a source of truth. |
+| `rfcs/`                  | Proposals for a change before it is built, one file each; process, statuses and index in `rfcs/readme.md`, the template in `rfcs/template.md`. A `done` RFC is history, not a source of truth. |
 | `readme.md`              | User documentation.                                            |
 | `todo.md`                | Tasks and their status.                                        |
 

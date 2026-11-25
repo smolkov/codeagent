@@ -84,7 +84,7 @@ allows everything.
 
 - **Findings table**, in the form of `spec/security.md`, "Findings":
   RFC, number, severity, finding, place, state.
-- **An RFC** in `rfcs/` from the template in `rfcs/readme.md`, status
+- **An RFC** in `rfcs/` from the template `rfcs/template.md`, status
   `draft`, when the fixes change behaviour: Summary, Motivation (with the
   findings), Scope, Design (mark open choices **(proposal)**), Spec
   changes, Implementation plan (high findings first, each step with its

@@ -418,6 +418,12 @@ Milestones and their order: the "Next milestones" part below.
       draft)
 - [x] Grouped tool calls in the TUI: `Ran 5 commands`, `tui.group_tools`
       (RFC 0043)
+- [ ] Undo: snapshots of the conversation and of files changed by
+      `edit_file` and `write_file`, `/undo [N]` (RFC 0045, draft)
+- [ ] Missing tools: `edits` for `edit_file`, `todo`, `move_file`,
+      `delete_file`, `fetch_url`, background commands (RFC 0046, draft)
+- [ ] Images from text: `generate_image` with an image model,
+      `[tools] image_model` (RFC 0047, draft)
 
 ## Security (RFC 0035)
 
