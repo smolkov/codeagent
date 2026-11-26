@@ -56,7 +56,9 @@ impl Renderer {
                 if let Some(summary) = &call.summary {
                     self.summaries.insert(call.id.clone(), summary.clone());
                 }
-                if call.state.is_final() {
+                // The task list is for the user of a session, not of a run.
+                let quiet = call.name == crate::tools::todo::NAME && call.state == CallState::Done;
+                if call.state.is_final() && !quiet {
                     let summary = self.summaries.get(&call.id).map(String::as_str);
                     out.push_str(&tool_line(call, summary, self.unicode));
                     out.push('\n');

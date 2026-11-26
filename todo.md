@@ -420,8 +420,12 @@ Milestones and their order: the "Next milestones" part below.
       (RFC 0043)
 - [ ] Undo: snapshots of the conversation and of files changed by
       `edit_file` and `write_file`, `/undo [N]` (RFC 0045, draft)
-- [ ] Missing tools: `edits` for `edit_file`, `todo`, `move_file`,
-      `delete_file`, `fetch_url`, background commands (RFC 0046, draft)
+- [x] Missing tools (RFC 0046)
+  - [x] `edits` for `edit_file` (step 1)
+  - [x] `todo` (step 2)
+  - [x] `move_file`, `delete_file` (step 3)
+  - [x] `fetch_url` (step 4)
+  - [x] Background commands (step 5)
 - [ ] Images from text: `generate_image` with an image model,
       `[tools] image_model` (RFC 0047, draft)
 

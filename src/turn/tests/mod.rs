@@ -11,6 +11,7 @@ mod lsp;
 mod permissions;
 mod requests;
 mod secrets;
+mod todo;
 
 use std::collections::VecDeque;
 use std::fs;
@@ -205,6 +206,7 @@ impl Fixture {
                 session: Arc::new(SessionRules::default()),
                 workspace: Arc::new(workspace),
                 lsp,
+                jobs: Arc::default(),
             },
             system,
             can_ask: true,

@@ -53,10 +53,15 @@ pub struct Report {
     pub stats: Stats,
     pub clients: Vec<ClientInfo>,
     pub skills: Vec<Active>,
+    /// Background commands (RFC 0046).
+    pub background: Vec<crate::tools::jobs::JobInfo>,
 }
 
 /// Commands to a session.
 enum Msg {
+    Jobs {
+        reply: oneshot::Sender<Arc<crate::tools::jobs::Jobs>>,
+    },
     Attach {
         outbox: Outbox,
         answers: bool,
@@ -222,6 +227,14 @@ impl SessionHandle {
         rx.await.ok()
     }
 
+    /// The session's background commands, to stop one for a client
+    /// without holding the session up while it ends.
+    pub async fn jobs(&self) -> Option<Arc<crate::tools::jobs::Jobs>> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::Jobs { reply }).ok()?;
+        rx.await.ok()
+    }
+
     pub async fn report(&self) -> Option<Report> {
         let (reply, rx) = oneshot::channel();
         self.send(Msg::Report { reply }).ok()?;
@@ -344,6 +357,8 @@ struct Actor {
     asker: Arc<SessionAsker>,
     /// Hides secrets in queued messages before they are saved (RFC 0030).
     secrets: Option<Arc<crate::secrets::Redactor>>,
+    /// The background commands; they end with the session (RFC 0046).
+    jobs: Arc<crate::tools::jobs::Jobs>,
 }
 
 impl Actor {
@@ -361,6 +376,8 @@ impl Actor {
         }
         // A turn a stopped server left open gets results for its calls.
         agent.repair();
+        let jobs = agent.env().jobs.clone();
+        jobs.continue_after(crate::tools::jobs::last_started(&spec.log));
         // The skills of the log, with the text saved there.
         let skills = crate::events::active_skills(&spec.log);
         let skills_handle = agent.skills();
@@ -397,6 +414,7 @@ impl Actor {
             events,
             sink,
             asker: Arc::new(SessionAsker { tx: ask_tx }),
+            jobs,
         }
     }
 
@@ -521,6 +539,9 @@ impl Actor {
             Msg::Info { reply } => {
                 let _ = reply.send(self.info());
             }
+            Msg::Jobs { reply } => {
+                let _ = reply.send(self.jobs.clone());
+            }
             Msg::Report { reply } => {
                 let mut clients: Vec<ClientInfo> = self
                     .clients
@@ -536,6 +557,7 @@ impl Actor {
                     stats: self.stats.clone(),
                     clients,
                     skills: self.skills.clone(),
+                    background: self.jobs.infos(),
                 });
             }
             Msg::Kill {
@@ -770,6 +792,8 @@ impl Actor {
                 tracing::error!(session = %self.meta.name, "turn task failed: {e}");
             }
         }
+        // Background commands end with the session, also on a server stop.
+        self.jobs.stop_all().await;
         if keep {
             self.write_meta();
         }

@@ -1411,6 +1411,40 @@ impl Render<'_> {
             Some(Details::Lsp { server, root, .. }) => {
                 out.push(vec![(format!("{server} in {root}"), styles.dim)]);
             }
+            Some(Details::MoveFile {
+                from,
+                to,
+                kind,
+                listed,
+                entries,
+                replaces,
+                ..
+            }) => {
+                let replaces = if *replaces { ", replacing it" } else { "" };
+                out.push(vec![(
+                    format!("{kind} {} → {}{replaces}", from.resolved, to.resolved),
+                    styles.dim,
+                )]);
+                self.entries(&mut out, listed, *entries);
+            }
+            Some(Details::FetchUrl { url, host, private }) => {
+                out.push(vec![(url.clone(), styles.text)]);
+                if *private {
+                    out.push(vec![(
+                        format!("{host} may be a local or private address: a rule names it"),
+                        styles.warning,
+                    )]);
+                }
+            }
+            Some(Details::DeleteFile {
+                path,
+                kind,
+                listed,
+                entries,
+            }) => {
+                out.push(vec![(format!("{kind} {}", path.resolved), styles.dim)]);
+                self.entries(&mut out, listed, *entries);
+            }
             Some(Details::LspStart {
                 server,
                 command,
@@ -1462,6 +1496,22 @@ impl Render<'_> {
             None => lines_into(&mut out, &call.output, styles.text),
         }
         out
+    }
+
+    /// The first entries of a directory that is moved or deleted, and how
+    /// many more there are.
+    fn entries(&self, out: &mut Vec<Vec<Piece>>, listed: &[String], entries: usize) {
+        let styles = &self.look.styles;
+        for entry in listed {
+            out.push(vec![(entry.clone(), styles.text)]);
+        }
+        if entries > listed.len() {
+            let more = self.look.symbols.more;
+            out.push(vec![(
+                format!("{more} {} more", entries - listed.len()),
+                styles.dim,
+            )]);
+        }
     }
 
     /// A unified diff without its `---` and `+++` header: the summary names

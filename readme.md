@@ -236,6 +236,18 @@ the TUI in the place of the input (what you typed is kept) or as numbered lines 
 can always type your own answer instead. The turn goes on with the answer.
 `ask_user = "deny"` in `[permissions]` turns it off.
 
+The model can start a command in the background (`run_command` with
+`background`), such as a development server, and read its output later
+with `command_output`; at most 4 run at once. They end with the session or
+the server, not with the turn. The status box (`/status`) lists them, and
+a digit stops one.
+
+On work with several steps the model keeps a task list with the `todo`
+tool. The TUI shows it above the activity line while the turn runs and as
+`Tasks 3/5 done` after it, `codeagent chat` shows a line for each change,
+and `codeagent run --report` includes the last list. `todo = "deny"` in
+`[permissions]` turns it off.
+
 ```sh
 codeagent new -d --name api ~/ws/api       # start a session, print its name
 codeagent attach api                       # open it in the TUI
@@ -331,9 +343,14 @@ stricter `[permissions]`. `CODEAGENT_MODEL` overrides `default_model` and
 ## Permissions
 
 Every tool call of the model is allowed, asked about or denied. By default
-reading is allowed, and changing files and running commands ask. Rules in
-`[permissions]` change that, grouped by action; each key is a tool or a
-group (`read`, `edit`):
+reading is allowed, and changing files and running commands ask. Moving
+and deleting have tools of their own, `move_file` and `delete_file`, so
+they are checked by path (in the `edit` group) rather than as `mv` and `rm`
+commands. `fetch_url` reads web pages as text; it asks for each host,
+rules name hosts (`fetch_url = ["docs.rs", "*.github.com"]`), and local
+or private addresses are reached only when a rule names the exact host
+(`fetch_url(localhost)`). Rules in `[permissions]` change that, grouped by
+action; each key is a tool or a group (`read`, `edit`, `web`):
 
 ```toml
 [permissions.allow]
@@ -510,7 +527,7 @@ command: rust-analyzer  It may run build scripts and macros of the project.
 turns the tool off. A project's `.codeagent/config.toml` can only turn it off.
 Sessions on the same project share one server; it stops after 10 minutes
 without use. `/lsp` shows the servers, their state and last error lines,
-and restarts or stops one. Details: [`spec/tools.md`](spec/tools.md),
+and restarts or stops one. Details: [`spec/tools-lsp.md`](spec/tools-lsp.md),
 "lsp", and [`spec/config.md`](spec/config.md), "LSP".
 
 ## Skills

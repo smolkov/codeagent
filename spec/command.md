@@ -205,7 +205,7 @@ Runs one task without the TUI and exits when it is done.
   `y`, `a` (then a proposal's number, `Enter` for the first, or a typed
   rule), `n`, `e` (then the message) or `c`; `y`, `n` or `c` for a limit
   question. A question from the model (`ask_user`, see
-  [`tools.md`](tools.md), "ask_user") is asked one question after
+  [`tools-model.md`](tools-model.md), "ask_user") is asked one question after
   another, with numbered options (see "Questions from the model" below).
   An answer the server does not accept is shown as
   `not accepted: …` and the question is asked again. The end of standard
@@ -219,7 +219,7 @@ Runs one task without the TUI and exits when it is done.
   the workspace boundary still apply (see [`config.md`](config.md),
   "Permissions"). It does not answer limit questions.
 - `--no-ask` never asks, even on a terminal: `ask` is denied as above.
-- Language servers (see [`tools.md`](tools.md), "lsp"): the start question
+- Language servers (see [`tools-lsp.md`](tools-lsp.md), "lsp"): the start question
   is asked like other questions, with `y`, `n`, `e` or `c`; `--yes` starts
   servers without asking. Where no one can answer, the `lsp` tool is left
   out unless `[lsp] start = "allow"`. The servers run in the `codeagent run`
@@ -252,7 +252,7 @@ ignored, so no command is left running. **(assumption)**
 ### Reports
 
 `codeagent run --report` (RFC 0027) works on the task as an issue and prints a
-report: what the model handed in with the [`report`](tools.md#report)
+report: what the model handed in with the [`report`](tools-model.md#report)
 tool, and what `codeagent` saw itself in the events of the run.
 
 ```sh
@@ -291,7 +291,8 @@ What the report holds:
 | `summary` | model | What was done and the outcome. Without a report: the last answer, or the error of a failed run. |
 | `findings` | model | `severity` (`critical`, `high`, `medium`, `low`, `info`), `title`, `file`, `line`, `detail`. |
 | `follow_ups` | model | What is left to do. |
-| `changes` | `codeagent` | `edit_file` and `write_file` calls that were done: `path` and `kind` (`edited`, `written`), each path once, in order. Files in the scratch directory are not changes. |
+| `tasks` | model | The last task list of the run (see [`tools-model.md`](tools-model.md), "todo"): `text` and `state`; text heading "Tasks", as `- [x] Read`, `- [ ] Fix (active)`, `- [ ] Test`. |
+| `changes` | `codeagent` | `edit_file`, `write_file`, `move_file` and `delete_file` calls that were done, in order: `path` and `kind` (`edited`, `written`, `moved`, `deleted`); a move has `from` too, and `path` is its new path; the text shows it as moved FROM → PATH. An edit or write of a path already listed as edited or written is not listed again. Files in the scratch directory are not changes. |
 | `scratch` | `codeagent` | The same for files in the scratch directory (RFC 0029), with absolute paths; text heading "Scratch files". |
 | `commands` | `codeagent` | `run_command` calls that ran: `command` and `exit_code` (`null` after a timeout or a signal). |
 | `files_read` | `codeagent` | Paths of `read_file` calls that were done, each once, in order. |
@@ -513,6 +514,9 @@ The test passes now.
   user's own messages are not shown again; messages from other clients are.
 - Tool lines, notices and errors are those of `codeagent run`, on standard
   output, coloured when it is a terminal and `NO_COLOR` is not set.
+- A change of the model's task list is one dim line in place of the
+  `todo` tool line: `tasks 2/5 done · now: Fix the parser`, `tasks 5/5
+  done`, `tasks cleared` (see [`tools-model.md`](tools-model.md), "todo").
 - A question of the session (permission or limit) is shown like below, in
   "Questions", with the prompt `? `; the next line answers it, with the
   keys of `codeagent run` and `v` for the pager. An answer the server does not

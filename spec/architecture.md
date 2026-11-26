@@ -46,7 +46,7 @@ Statements marked **(assumption)** need a decision from the user.
 | Provider | Shared request, message, event and error types; retries. | Config | [`providers.md`](providers.md) |
 | Adapters | Encoding and decoding for one API type (`anthropic`, `openai-compatible`). | Provider types, HTTP | [`providers.md`](providers.md), "Adapters" |
 | Tools | The tools: arguments, execution, results, question details. | Permissions (per-entry checks), file system, `sh`, LSP | [`tools.md`](tools.md) |
-| LSP | Language server processes: the pool, one process per server and root, shared by sessions; JSON-RPC over standard input and output; files in sync; diagnostics. | Config | [`config.md`](config.md), "LSP"; [`tools.md`](tools.md), "lsp" |
+| LSP | Language server processes: the pool, one process per server and root, shared by sessions; JSON-RPC over standard input and output; files in sync; diagnostics. | Config | [`config.md`](config.md), "LSP"; [`tools-lsp.md`](tools-lsp.md), "lsp" |
 | Permissions | Rule matching, path resolution, command splitting, the decision and its reason. | Config | [`config.md`](config.md), "Permissions" |
 | Context | System prompt, project instructions, history size and truncation. | Config | `context.md` (planned) |
 | Events | Session events and questions, as the loop emits them and sessions, the protocol and clients pass them on. | Tools (question details) | [`agent-loop.md`](agent-loop.md), "Events"; [`sessions.md`](sessions.md), "Questions" |
@@ -103,7 +103,7 @@ codeagent/
 │   ├── architecture.md         this file
 │   ├── command.md, tui.md, sessions.md, commit.md
 │   ├── tui-*.md                the TUI's topics: sessions, conversation, questions, …
-│   ├── config.md, providers.md, tools.md, agent-loop.md
+│   ├── config.md, providers.md, tools.md, tools-*.md, agent-loop.md
 │   └── context.md              planned
 │
 ├── src/
@@ -155,13 +155,20 @@ codeagent/
 │   │   ├── check.rs            checking order, decisions and reasons
 │   │   ├── workspace.rs        workspace, extra dirs, resolving paths
 │   │   ├── path_pattern.rs     path patterns
+│   │   ├── host_pattern.rs     host patterns of fetch_url
 │   │   ├── command_pattern.rs  command patterns, wrappers, pipelines
 │   │   ├── shell.rs            splitting command lines into parts
 │   │   └── session.rs          session rules, proposals for "always"
 │   ├── tools/                  Tools (tools.md)
 │   │   ├── mod.rs              specs, `prepare`, `PreparedCall::run`
 │   │   ├── read_file.rs, list_files.rs, search_files.rs,
-│   │   │   edit_file.rs, write_file.rs, run_command.rs
+│   │   │   edit_file.rs, write_file.rs, run_command.rs,
+│   │   │   move_file.rs, delete_file.rs
+│   │   ├── tree.rs             walking and checking what move_file and delete_file touch
+│   │   ├── jobs.rs             background commands of a session, command_output
+│   │   ├── fetch_url.rs        the `fetch_url` tool: address checks, resolver, redirects
+│   │   ├── html.rs             HTML as text for fetch_url, linear, on html5ever's tokenizer
+│   │   ├── todo.rs             the `todo` tool: spec, check
 │   │   ├── lsp.rs              the `lsp` tool, the start question, errors after edits
 │   │   ├── report.rs           the `report` tool of `codeagent run --report`: spec, check
 │   │   ├── question.rs         details of permission questions
@@ -286,7 +293,7 @@ need the network. Build output goes to `target/`, the spec book to
 Clients and the server exchange JSON messages over the Unix socket, one
 message per line (at most 16 MiB). Every message is an object with a
 `type`. The first message in each direction is `hello` with the protocol
-version (now `11`; RFC 0035 made it `11`, with the `imported` answer); on a mismatch the server sends `error` and closes the
+version (now `15`; RFC 0046 made it `12` with the `todo_changed` event, `13` with the question details of `move_file` and `delete_file`, `14` with those of `fetch_url`, and `15` with `stop_command`); on a mismatch the server sends `error` and closes the
 connection, and the message tells the user to restart the server with
 `codeagent server stop` (see [`sessions.md`](sessions.md), "Server"). The code
 is in `src/protocol/`.
@@ -296,7 +303,7 @@ Message kinds:
 | Direction | Kind | Content |
 |-----------|------|---------|
 | client → server | `hello` | Protocol version; client kind (`tui`, `chat`, `cli`, `bridge`) and name (e.g. `tui pts/3`, `codeagent chat`), which is shown as who answered; whether it answers questions. |
-| client → server | `request` | An id and a command: `new`, `list`, `kill`, `rename`, `attach`, `detach`, `send` (message, with images in base64, RFC 0034), `set_model`, `skills`, `set_skills`, `cancel`, `answer`, `export`, `import` (answered with the session and the session rules it left out, RFC 0035), `status`, `session_status`, `global_stats`, `models`, `lsp_status`, `lsp_restart`, `lsp_stop`, `stop`. Each gets exactly one `response`. Sessions are named by their current name; `attach`, `send`, `set_model` and `set_skills` resume a saved session. |
+| client → server | `request` | An id and a command: `new`, `list`, `kill`, `rename`, `attach`, `detach`, `send` (message, with images in base64, RFC 0034), `set_model`, `skills`, `set_skills`, `cancel`, `answer`, `export`, `import` (answered with the session and the session rules it left out, RFC 0035), `status`, `session_status`, `global_stats`, `models`, `lsp_status`, `lsp_restart`, `lsp_stop`, `stop_command` (a session and the id of a background command, RFC 0046), `stop`. Each gets exactly one `response`. Sessions are named by their current name; `attach`, `send`, `set_model` and `set_skills` resume a saved session. |
 | server → client | `hello` | Protocol version and the server's PID. |
 | server → client | `response` | The request's id and its `result`: `ok` with a payload (`done`, a session, the session list, the status, a session's status, the global statistics, the models; a session is its id, name, workspace, model, state, created and last updated time, turns, queued messages, open question and token totals) or `error` with a message, marked `usage` when the request itself was wrong (the command then exits `2`). |
 | server → client | `event` | Something that happened in an attached session, with the session's id, and `replay` when it is part of the log sent on attach (see below). |
@@ -327,6 +334,7 @@ Session events, in the order they happen:
 | `retry` | A model request failed and is tried again: the attempt (from 1), `max_retries` and the reason. |
 | `turn_end` | The turn ended: done, cancelled, limit reached or failed. |
 | `skills_changed` | The active skills changed: `added`, the skills turned on with their directory and text, and `removed`, the names turned off (see [`skills.md`](skills.md)). |
+| `todo_changed` | The model's task list, whole, as `items` with `text` and `state` (`pending`, `active`, `done`); it replaces the last one, and an empty list clears it (see [`tools-model.md`](tools-model.md), "todo"). |
 | `model_changed`, `renamed`, `ended` | Session settings and lifetime; `model_changed` has the new model and, as `from`, the old one (none in a log of an older `codeagent`); `ended` has a reason: `killed`, `failed`, `server stopped`. |
 
 The `models` request answers with the models of the server's configuration, in
@@ -353,7 +361,9 @@ with its full status: the session info; its statistics, counted from the log
 (tokens, context size, turns by how they ended, requests, retries, errors, tool
 calls per tool and final state, answers per kind and per client, model
 changes, time in `working`, last activity, and the running turn's progress);
-the attached clients; the session directory as shown and its size; the extra
+the attached clients; the background commands of a running session (id,
+command, start, end, bytes of output; RFC 0046); the session directory as
+shown and its size; the extra
 directories of the workspace and whether they exist; the active skills
 with their estimated tokens, and whether each changed on disk or is not found
 any more; the model as configured

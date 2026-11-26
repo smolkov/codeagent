@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 use crate::events::{Answer, Question, SessionEvent, State};
 
 /// The protocol version; a new message or event kind needs a new one.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 15;
 
 /// The longest message accepted, in bytes.
 pub const MAX_LINE: usize = 16 << 20;
@@ -204,6 +204,11 @@ pub enum Request {
     LspStop {
         name: String,
         root: PathBuf,
+    },
+    /// Stops a background command of a running session (RFC 0046).
+    StopCommand {
+        session: String,
+        id: String,
     },
     /// Stops the server; running sessions stop and stay saved.
     Stop,

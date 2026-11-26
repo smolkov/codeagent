@@ -88,6 +88,7 @@ fn questions_round_trip() {
         }],
         redirects: vec![],
         sandbox: None,
+        background: false,
     });
     assert_eq!(round_trip(&command), command);
 

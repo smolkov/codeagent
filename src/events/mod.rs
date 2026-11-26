@@ -188,6 +188,10 @@ pub enum SessionEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removed: Vec<String>,
     },
+    /// The model's task list, whole; replaces the last one (RFC 0046).
+    TodoChanged {
+        items: Vec<crate::tools::todo::Task>,
+    },
     Renamed {
         name: String,
     },
@@ -254,4 +258,15 @@ pub fn active_skills(log: &[SessionEvent]) -> Vec<crate::skills::Active> {
         }
         _ => None,
     }))
+}
+
+/// The task list a session log leaves: the last `todo_changed`.
+pub fn last_tasks(log: &[SessionEvent]) -> Vec<crate::tools::todo::Task> {
+    log.iter()
+        .rev()
+        .find_map(|event| match event {
+            SessionEvent::TodoChanged { items } => Some(items.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }

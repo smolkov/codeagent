@@ -18,8 +18,8 @@ use crate::events::{
     ToolCallEvent, TurnInfo,
 };
 use crate::provider::Block;
-use crate::tools::report;
 use crate::tools::{self, Prepared, PreparedCall, ToolOutput, ask_user};
+use crate::tools::{report, todo};
 
 const NO_ONE: &str = "denied: needs permission, and no one can answer";
 const LSP_NOT_STARTED: &str = "language server not started: denied by the user";
@@ -135,6 +135,12 @@ impl Runner {
         }
         if call.name == report::NAME {
             return self.report_call(call, events);
+        }
+        if call.name == todo::NAME {
+            return self.todo_call(call, events);
+        }
+        if call.name == tools::jobs::OUTPUT_NAME {
+            return self.command_output_call(call, events, cancel).await;
         }
         let arguments = match self.restore_secrets(call) {
             Ok(arguments) => arguments,

@@ -122,7 +122,7 @@ Changing the model of a running session:
 `lsp` calls in the conversation show the operation, symbol and place
 (`lsp references parse src/parse.rs:3`) and, when done, a count
 (`✓ 3 references`, `✓ 1 error, 2 warnings`, `✓ 12 symbols`); see
-[`tools.md`](tools.md), "lsp".
+[`tools-lsp.md`](tools-lsp.md), "lsp".
 
 ## Skills
 

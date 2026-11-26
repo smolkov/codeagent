@@ -1,4 +1,4 @@
-//! `list_files` (see `spec/tools.md`, "list_files").
+//! `list_files` (see `spec/tools-files.md`, "list_files").
 
 use std::fs;
 

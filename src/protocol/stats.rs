@@ -368,6 +368,9 @@ pub struct SessionStatus {
     /// `None` when the configuration cannot be read for the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<LimitsInfo>,
+    /// Background commands of a running session (RFC 0046).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background: Vec<crate::tools::jobs::JobInfo>,
     /// The server's clock, in milliseconds since 1970, for durations.
     pub now: u64,
     pub server: Status,

@@ -370,6 +370,8 @@ pub struct App {
     pub context_tokens: u64,
     /// The session's active skills, by name, from its log.
     pub skills: Vec<String>,
+    /// The model's task list, from the last `todo_changed` of the log.
+    pub tasks: Vec<crate::tools::todo::Task>,
     /// The sum of the log's `usage` events; `None` until the first. It is not
     /// taken from the session info: the log replayed after it would count twice.
     pub usage: Option<TokenTotals>,
@@ -466,6 +468,7 @@ impl App {
             place: None,
             context_tokens: 0,
             skills: Vec::new(),
+            tasks: Vec::new(),
             usage: None,
             requests: 0,
             tool_calls: 0,
@@ -940,6 +943,7 @@ impl App {
         // Summed again from the log, so that a reconnect does not add to it.
         self.context_tokens = 0;
         self.skills.clear();
+        self.tasks.clear();
         self.usage = None;
         self.activity.reset();
         let earlier = self.prompt.take();
@@ -1174,6 +1178,7 @@ impl App {
                     self.skills.push(skill.name);
                 }
             }
+            SessionEvent::TodoChanged { items } => self.tasks = items,
             SessionEvent::Renamed { name } => {
                 conversation.notice(format!("session renamed to {name}"));
                 self.session.name = name;
@@ -1304,6 +1309,19 @@ impl App {
                         }
                     }
                     _ => {}
+                }
+            }
+            (Request::StopCommand { session, id }, result) => {
+                if let Some(open) = self.status_box.as_mut().filter(|b| b.name == session) {
+                    open.stale = true;
+                    open.notice = match result {
+                        Ok(_) => Some(format!("{id} stopped")),
+                        Err(message) => Some(message),
+                    };
+                } else if let Err(message) = result
+                    && !lost
+                {
+                    self.conversation.error(message);
                 }
             }
             (Request::GlobalStats { range, .. }, result) => {
@@ -1644,12 +1662,31 @@ impl App {
         };
         let page = isize::try_from(self.view_height.max(2) - 1).unwrap_or(isize::MAX);
         let global = open.tab == Tab::Global;
+        // Stopping a background command waits for a yes (RFC 0046).
+        if let Some((id, _)) = open.confirm.take() {
+            if matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                open.stale = true;
+                effects.push(Effect::Request(Request::StopCommand {
+                    session: open.name.clone(),
+                    id,
+                }));
+            }
+            return effects;
+        }
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => self.status_box = None,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.status_box = None;
             }
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right => open.switch(),
+            KeyCode::Char(c @ '1'..='9') if !global => {
+                let n = c
+                    .to_digit(10)
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or(0);
+                open.notice = None;
+                open.confirm = open.running(n);
+            }
             KeyCode::Char('7') if global => open.set_range(Range::Week),
             KeyCode::Char('3') if global => open.set_range(Range::Month),
             KeyCode::Char('a') if global => open.set_range(Range::All),

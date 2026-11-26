@@ -344,6 +344,7 @@ mod prompts;
 mod sessions;
 mod settings;
 mod status;
+mod tasks;
 
 #[allow(unused_imports)]
 use activity::*;

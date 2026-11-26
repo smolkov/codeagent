@@ -165,7 +165,8 @@ fn facts_from_the_events() {
         r.changes,
         [Change {
             path: "src/a.rs".into(),
-            kind: ChangeKind::Edited
+            kind: ChangeKind::Edited,
+            from: None,
         }]
     );
     assert_eq!(
@@ -217,6 +218,7 @@ fn the_json_shape() {
         "summary",
         "findings",
         "follow_ups",
+        "tasks",
         "changes",
         "scratch",
         "commands",
@@ -319,6 +321,7 @@ fn scratch_files_are_apart_from_the_changes() {
         [Change {
             path: "/run/ca/sessions/s/tmp/notes.md".into(),
             kind: ChangeKind::Written,
+            from: None,
         }]
     );
     let changed: Vec<&str> = r.changes.iter().map(|c| c.path.as_str()).collect();
@@ -355,4 +358,87 @@ fn hidden_secrets_are_counted() {
         text.contains("\n2 secrets were hidden from the model.\n"),
         "{text}"
     );
+}
+
+#[test]
+fn the_last_task_list() {
+    use crate::tools::todo::{Task, TaskState};
+    let mut c = Collector::default();
+    let task = |text: &str, state| Task {
+        text: text.into(),
+        state,
+    };
+    c.event(&SessionEvent::TodoChanged {
+        items: vec![task("old", TaskState::Active)],
+    });
+    c.event(&SessionEvent::TodoChanged {
+        items: vec![
+            task("Read", TaskState::Done),
+            task("Fix", TaskState::Active),
+            task("Test", TaskState::Pending),
+        ],
+    });
+    let r = c.report(run(Outcome::Done), Some(&reported()), "");
+    let value: Value = serde_json::from_str(&render_json(&r)).unwrap();
+    assert_eq!(value["tasks"][1]["text"], "Fix");
+    assert_eq!(value["tasks"][1]["state"], "active");
+    let text = render_text(&r, "~/p", true);
+    assert!(
+        text.contains("## Tasks\n\n- [x] Read\n- [ ] Fix (active)\n- [ ] Test\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn moves_and_deletes_are_changes() {
+    let mut c = Collector::default();
+    for event in [
+        ended(
+            "1",
+            "move_file",
+            CallState::Done,
+            json!({"from": "src/a.rs", "to": "src/b.rs"}),
+            "moved",
+        ),
+        ended(
+            "2",
+            "delete_file",
+            CallState::Done,
+            json!({"path": "build"}),
+            "deleted",
+        ),
+        ended(
+            "3",
+            "delete_file",
+            CallState::Denied,
+            json!({"path": "src"}),
+            "denied",
+        ),
+    ] {
+        c.event(&event);
+    }
+    let r = c.report(run(Outcome::Done), Some(&reported()), "");
+    assert_eq!(
+        r.changes,
+        [
+            Change {
+                path: "src/b.rs".into(),
+                kind: ChangeKind::Moved,
+                from: Some("src/a.rs".into()),
+            },
+            Change {
+                path: "build".into(),
+                kind: ChangeKind::Deleted,
+                from: None,
+            },
+        ]
+    );
+    let text = render_text(&r, "~/p", true);
+    assert!(
+        text.contains("## Changes\n\n- moved `src/a.rs` → `src/b.rs`\n- deleted `build`\n"),
+        "{text}"
+    );
+    let value: Value = serde_json::from_str(&render_json(&r)).unwrap();
+    assert_eq!(value["changes"][0]["from"], "src/a.rs");
+    assert!(value["changes"][1].get("from").is_none());
 }

@@ -154,7 +154,7 @@ async fn ask_user_is_left_out_when_no_one_can_answer() {
     let mut f = Fixture::new(vec![ask_step(), say("ok")]);
     f.agent.can_ask = false;
     let (_, events) = f.turn("go", &no_questions()).await;
-    assert_eq!(f.requests()[0].tools.len(), 6);
+    assert_eq!(f.requests()[0].tools.len(), 11);
     assert!(f.requests()[0].tools.iter().all(|t| t.name != "ask_user"));
     // Called anyway, e.g. from an earlier turn's history.
     assert_eq!(
@@ -167,5 +167,5 @@ async fn ask_user_is_left_out_when_no_one_can_answer() {
     f.agent.env.permissions =
         Arc::new(parse_for_test("[permissions]\nask_user = \"deny\"\n", None));
     f.turn("go", &no_questions()).await;
-    assert_eq!(f.requests()[0].tools.len(), 6);
+    assert_eq!(f.requests()[0].tools.len(), 11);
 }

@@ -52,6 +52,10 @@ pub struct StatusBox {
     pub global_asking: HashSet<Range>,
     /// The error of a range that has no answer.
     pub global_error: Option<String>,
+    /// A background command to stop, once the user says yes (RFC 0046).
+    pub confirm: Option<(String, String)>,
+    /// What the last stop request answered, when it failed.
+    pub notice: Option<String>,
 }
 
 impl StatusBox {
@@ -70,6 +74,8 @@ impl StatusBox {
             global: HashMap::new(),
             global_asking: HashSet::new(),
             global_error: None,
+            confirm: None,
+            notice: None,
         }
     }
 
@@ -93,7 +99,11 @@ impl StatusBox {
         }
         match &self.status {
             None => true,
-            Some(status) => self.stale || status.session.state == State::Working,
+            Some(status) => {
+                self.stale
+                    || status.session.state == State::Working
+                    || status.background.iter().any(|j| j.end.is_none())
+            }
         }
     }
 
@@ -103,6 +113,18 @@ impl StatusBox {
         self.tab == Tab::Global
             && !self.global.contains_key(&self.range)
             && !self.global_asking.contains(&self.range)
+    }
+
+    /// The running background command the digit `n` stands for: id and
+    /// command, numbered as the Background section numbers them.
+    pub fn running(&self, n: usize) -> Option<(String, String)> {
+        let status = self.status.as_ref()?;
+        status
+            .background
+            .iter()
+            .filter(|j| j.end.is_none())
+            .nth(n.checked_sub(1)?)
+            .map(|j| (j.id.clone(), j.command.clone()))
     }
 
     /// The id of the session shown, once known.

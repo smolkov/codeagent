@@ -256,6 +256,7 @@ impl Run {
                 )
                 .map(Arc::new),
                 env: Env {
+                    jobs: Arc::default(),
                     permissions: Arc::new(config.permissions.clone()),
                     session: Arc::new(SessionRules::default()),
                     workspace: Arc::new(workspace),
@@ -375,6 +376,8 @@ async fn turn(
     if let Some(lsp) = &agent.env().lsp {
         lsp.pool.stop_all().await;
     }
+    // So do its background commands (RFC 0046).
+    agent.env().jobs.stop_all().await;
 
     match stopped.load(Ordering::SeqCst) {
         SIGINT => return Err(Error::Exit(INTERRUPTED)),

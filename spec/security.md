@@ -38,10 +38,11 @@ run_command(*)`, `--yes` in an untrusted repository).
 |--------|---------|-------|
 | User config file | Yes | Validation. A file with `api_key` that others can read gives a warning ([`config.md`](config.md), "Provider keys"). |
 | Project config file | No: comes with the repository | May only make permissions stricter; no providers, models, `[tui]`, `[skills]`, `[session]`, `[run_command]`, `[sandbox]` (see [`config.md`](config.md), "Files"). |
-| Model output (text, tool calls) | No | Argument checks, workspace boundary, permission rules including the built-in rules (secret files, `.git/`, options that run commands; see [`config.md`](config.md), "Built-in rules"), questions (see [`tools.md`](tools.md)). |
+| Model output (text, tool calls) | No | Argument checks, workspace boundary, permission rules including the built-in rules (secret files, `.git/`, options that run commands; see [`config.md`](config.md), "Built-in rules"), questions (see [`tools.md`](tools.md)). `move_file` and `delete_file` check every path below a directory, the moved paths also with the `read_file` rules, never follow links, and fail if the tree changed while the question was open (RFC 0046). Task list texts are made one line without control characters. |
 | Language servers | No: they run code of the project (build scripts, macros, plugins) | Started only after the start question, or with `[lsp] start = "allow"` in the user file; a project file may only turn them off. Their answers are data: locations are filtered with the `read_file` rules, text outside the workspace is not shown, and a `workspace/applyEdit` is never applied. A malformed message fails the server, not the session. No provider keys in their environment. |
+| Web pages (`fetch_url`) | No: any page the model is pointed to, and whoever answers on the network | Default `ask` with the whole URL in the question; rules by host. No proxy; local and private addresses refused unless a rule names the host exactly, checked for the URL and for every address the name resolves to, with the connection using only checked addresses; redirects followed by hand and checked again, another host that asks stops the call; 10 s, 5 MiB, no decompression; HTML converted in linear time with a bounded stack; escape sequences and controls removed; no cookies or credentials; left out with `[sandbox] network = false`; secret placeholders never filled into a URL ([`tools-web.md`](tools-web.md)). |
 | Tool output (file contents, command output) | No | Sent to the model as data, and the system prompt says so; never interpreted by `codeagent`, never logged. Secrets hidden (RFC 0030). |
-| Child processes (`run_command`, language servers) | No: they run the repository's code | No provider keys in their environment ([`tools.md`](tools.md), "run_command"); optionally the sandbox ([`config.md`](config.md), "Sandbox"). |
+| Child processes (`run_command`, language servers) | No: they run the repository's code | Background commands (RFC 0046) are checked and started like any command, at most 4 at once and 1 MiB of output each, and end with the session, also on a server stop. No provider keys in their environment ([`tools-run.md`](tools-run.md), "run_command"); optionally the sandbox ([`config.md`](config.md), "Sandbox"). |
 | The terminal | — | Plain output (`codeagent run`, `codeagent chat`) removes escape sequences and bidirectional controls from text that comes from outside `codeagent`; the TUI drops control characters. Questions show hidden characters visibly ([`command.md`](command.md), "Terminal output"). |
 | Imported session files | No: written by someone else | Session rules are not imported ([`sessions.md`](sessions.md), "Persistence"); image names must be their hash. |
 | Clients | Yes, same user | Socket directory mode `0700`, owned by the user, not a link; the server never listens on the network. |
@@ -67,6 +68,8 @@ call. A buggy client can therefore not allow more than the user chose.
 | A crate update is not read line by line, and its build-time code runs on the build machine and in CI with their rights. | Vetting every update (`cargo vet`) is more than a one-maintainer project can do; the audit, `--locked` builds and the RFC for each new crate bound it. |
 | A vulnerability is only seen once RustSec publishes it. | The database is the source; the audit runs daily. |
 | An active skill's or agent's instructions are trusted as the user's. | The user turns them on; the boxes show where they come from. |
+| A background command outside the sandbox keeps running when the server is killed without stopping its sessions (`SIGKILL`, a crash). | A parent-death signal would need `unsafe` in the child, which the crate forbids; in the sandbox `bwrap --die-with-parent` ends it, and a normal stop ends every background command. |
+| A host that `fetch_url` may reach without asking receives whatever the model puts into the URL, also data a page told it to send. | That is what allowing a host means; the default asks with the whole URL shown, the system prompt forbids file contents and secrets in URLs, and rules should name hosts the user trusts. |
 
 ## Dependency advisories
 
@@ -140,6 +143,19 @@ Reviews of the code against this model. Each finding names its place.
 | 0037 | 5 | low | Ignored advisories had no review date. | closed: dates enforced by `ci/audit.sh` |
 | 0037 | 6 | open | The spec named no dependency as an attacker. | closed: this file |
 | 0037 | — | accepted | `RUSTSEC-2025-0141`: bincode 1.3.3 unmaintained, via syntect; no known vulnerability. | ignored, review 2027-02-15 |
+| 0046 | 1 | medium | The HTML crate the RFC proposed (`html2text` 0.17.4) takes quadratic time on nested elements: 550 KB of nested `div` took 12.7 s, 5 MiB would take minutes, and a timeout cannot stop work on a blocking thread. | closed: own converter on html5ever's tokenizer, linear |
+| 0046 | 2 | high | With the system proxy, the proxy resolves the host, so a check of local addresses would not hold. | closed: `fetch_url` uses no proxy |
+| 0046 | 3 | high | A check of the address before the request leaves DNS rebinding open. | closed: the connection's own resolver checks every address |
+| 0046 | 4 | medium | Following redirects would carry an allowed call to a host the user never allowed. | closed: redirects by hand, checked again |
+| 0046 | 5 | low | User names and passwords in URLs, unbounded URL length. | closed: refused |
+| 0046 | 6 | low | Page text is outside text shown to the user in volume. | closed: escapes and controls removed at the source |
+| 0046 | — | medium | `url` 2.5.8 (via reqwest): stack overflow in `Url::origin()` on nested `blob:` URLs, `RUSTSEC-2026-0592`; found by the audit of this step. | closed: `url` 2.5.9 |
+
+Checked and sound in RFC 0046: secret placeholders in a URL are never
+filled in; secrets in pages are hidden like other results; no cookies,
+credentials or `Referer` are sent; reqwest decompresses nothing without its
+compression features; a project file can only make the host rules
+stricter, and imported sessions bring no rules.
 
 Checked and sound in RFC 0035: the socket directory, the scratch directory,
 the project file's limits, language servers, image names in bundles, the

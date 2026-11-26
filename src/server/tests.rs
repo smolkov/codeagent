@@ -20,6 +20,7 @@ use crate::protocol::{
 use crate::provider::{Event, EventStream, ProviderError, Request as ProviderRequest, StopReason};
 use crate::session::Store;
 
+mod background;
 mod connection;
 
 const CONFIG: &str = r#"

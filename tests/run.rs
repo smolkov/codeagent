@@ -33,7 +33,8 @@ fn answer_on_stdout() {
     let messages = requests[0]["messages"].as_array().unwrap();
     assert_eq!(messages[0]["role"], "system");
     assert_eq!(messages[1]["content"], "say hello");
-    assert_eq!(requests[0]["tools"].as_array().unwrap().len(), 6);
+    // The nine tools, `todo` and `command_output`.
+    assert_eq!(requests[0]["tools"].as_array().unwrap().len(), 11);
 }
 
 #[test]
@@ -97,7 +98,7 @@ fn ask_user_is_not_offered_without_a_terminal() {
     assert_eq!(stdout(&out), "I chose A.\n");
     let requests = server.requests();
     let tools = requests[0]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 6);
+    assert_eq!(tools.len(), 11);
     assert!(tools.iter().all(|t| t["function"]["name"] != "ask_user"));
     let tool = requests[1]["messages"]
         .as_array()

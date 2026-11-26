@@ -232,6 +232,32 @@ impl Checker<'_> {
             .unwrap_or_else(|| self.default(tool))
     }
 
+    /// Checks the host of a `fetch_url` call (RFC 0046): `host` as
+    /// `url::Url::host_str` gives it.
+    pub fn check_host(&self, tool: Tool, host: &str) -> Decision {
+        let matches = |p: &Pattern| matches!(p, Pattern::Host(p) if p.matches(host));
+        let applies = |rule: &&Rule| {
+            rule.tools.contains(&tool)
+                && (rule.patterns.is_empty() || rule.patterns.iter().any(matches))
+                && !rule.except.iter().any(matches)
+        };
+        self.first_by_action(applies)
+            .unwrap_or_else(|| self.default(tool))
+    }
+
+    /// Whether an `allow` or `ask` rule names `host` exactly, without `*.`:
+    /// only then may `fetch_url` reach it on a private address.
+    pub fn names_host(&self, tool: Tool, host: &str) -> bool {
+        self.rules().any(|rule| {
+            rule.action != Action::Deny
+                && rule.tools.contains(&tool)
+                && rule
+                    .patterns
+                    .iter()
+                    .any(|p| matches!(p, Pattern::Host(p) if p.names(host)))
+        })
+    }
+
     /// The first matching deny rule, else ask, else allow.
     fn first_by_action(&self, applies: impl Fn(&&Rule) -> bool) -> Option<Decision> {
         [Action::Deny, Action::Ask, Action::Allow]
@@ -414,7 +440,7 @@ impl Checker<'_> {
                     .find(|rule| {
                         rule.patterns.iter().any(|p| match p {
                             Pattern::Command(c) => c.matches_pipeline(&stages),
-                            Pattern::Path(_) => false,
+                            Pattern::Path(_) | Pattern::Host(_) => false,
                         })
                     })
             });

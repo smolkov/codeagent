@@ -143,8 +143,13 @@ pub struct PermissionsFile {
     pub write_file: Option<Spanned<Action>>,
     pub run_command: Option<Spanned<Action>>,
     pub lsp: Option<Spanned<Action>>,
+    pub move_file: Option<Spanned<Action>>,
+    pub delete_file: Option<Spanned<Action>>,
+    pub fetch_url: Option<Spanned<Action>>,
     /// `allow` or `deny`: whether the model may ask the user questions.
     pub ask_user: Option<Spanned<Action>>,
+    /// `allow` or `deny`: whether the model may keep a task list.
+    pub todo: Option<Spanned<Action>>,
     pub allow: Option<Spanned<RuleTable>>,
     pub ask: Option<Spanned<RuleTable>>,
     pub deny: Option<Spanned<RuleTable>>,
@@ -166,6 +171,8 @@ pub struct DetailedRuleFile {
     pub tools: Option<Spanned<Vec<Spanned<String>>>>,
     pub paths: Option<Spanned<Vec<Spanned<String>>>>,
     pub commands: Option<Spanned<Vec<Spanned<String>>>>,
+    /// For `fetch_url` (RFC 0046).
+    pub hosts: Option<Spanned<Vec<Spanned<String>>>>,
     #[serde(default)]
     pub except: Vec<Spanned<String>>,
     pub message: Option<Spanned<String>>,

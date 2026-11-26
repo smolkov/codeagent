@@ -90,6 +90,35 @@ pub enum Details {
         lines: usize,
         created_dirs: Vec<String>,
     },
+    /// Renaming a file, link or directory (RFC 0046).
+    MoveFile {
+        from: PathDetails,
+        to: PathDetails,
+        /// `file`, `directory` or `link`.
+        kind: String,
+        /// Entries below a directory.
+        entries: usize,
+        /// The first entries, relative, a directory with `/`.
+        listed: Vec<String>,
+        /// `to` exists and is replaced (`overwrite`).
+        replaces: bool,
+        created_dirs: Vec<String>,
+    },
+    /// Removing a file, link or directory (RFC 0046).
+    DeleteFile {
+        path: PathDetails,
+        kind: String,
+        entries: usize,
+        listed: Vec<String>,
+    },
+    /// Reading a web page (RFC 0046).
+    FetchUrl {
+        /// The whole URL, in ASCII.
+        url: String,
+        host: String,
+        /// A rule names the host, so it may be a private address.
+        private: bool,
+    },
     RunCommand {
         command: String,
         cwd: String,
@@ -101,6 +130,9 @@ pub enum Details {
         /// sandbox (RFC 0035).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sandbox: Option<String>,
+        /// Started in the background (RFC 0046).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        background: bool,
     },
     /// A question to a language server; `path` is missing for
     /// `workspace_symbols` without one.

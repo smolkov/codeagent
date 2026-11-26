@@ -1,4 +1,5 @@
-//! The tools `ask_user` and `report`, and the tools a request offers.
+//! The tools `ask_user`, `todo` and `report`, and the tools a request
+//! offers.
 
 use tokio_util::sync::CancellationToken;
 
@@ -7,9 +8,10 @@ use super::run::{Budget, Stop};
 use super::{Asker, Runner};
 use crate::events::{
     ASK_USER_CHOICES, Answer, AskCall, AskUser, CallState, EventSink, QuestionKind, Reply,
+    SessionEvent,
 };
-use crate::tools::report;
 use crate::tools::{self, ToolOutput, ask_user};
+use crate::tools::{report, todo};
 
 impl Runner {
     /// Whether the model gets `ask_user`: someone can answer and the user
@@ -21,12 +23,20 @@ impl Runner {
     /// The tools sent with a request.
     pub(super) fn tool_specs(&self) -> Vec<crate::provider::ToolSpec> {
         let mut specs = tools::specs();
+        // No network for commands: none for fetch_url either (RFC 0046).
+        if tools::fetch_url::no_network(&self.env) {
+            specs.retain(|s| s.name != "fetch_url");
+        }
         if self.env.lsp.as_deref().is_some_and(|l| l.offered()) {
             specs.push(tools::lsp::spec());
         }
         if self.offers_ask_user() {
             specs.push(ask_user::spec());
         }
+        if !self.env.permissions.todo_denied {
+            specs.push(todo::spec());
+        }
+        specs.push(tools::jobs::output_spec());
         if self.offers_report {
             specs.push(report::spec());
         }
@@ -127,6 +137,63 @@ impl Runner {
                 self.emit_call(events, call, CallState::Running, summary, None, None);
                 let text = report::result_text(&reported);
                 self.report = Some(reported);
+                (ToolOutput::ok(text), CallState::Done, None)
+            }
+            Err(e) => (ToolOutput::error(e), CallState::Error, None),
+        }
+    }
+
+    /// Reads or stops a background command of this session (RFC 0046);
+    /// not checked by permissions: it only touches what this session
+    /// started.
+    pub(super) async fn command_output_call(
+        &mut self,
+        call: &CallIn,
+        events: &EventSink,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> (ToolOutput, CallState, Option<Stop>) {
+        let (id, stop, wait_s) = match tools::jobs::output_args(&call.arguments) {
+            Ok(args) => args,
+            Err(e) => return (ToolOutput::error(e), CallState::Error, None),
+        };
+        let summary = Some(if stop {
+            format!("{id} stop")
+        } else {
+            id.clone()
+        });
+        self.emit_call(events, call, CallState::Running, summary, None, None);
+        let jobs = self.env.jobs.clone();
+        let output = jobs.output(&id, stop, wait_s, cancel).await;
+        if cancel.is_cancelled() {
+            return (output, CallState::Cancelled, Some(Stop::Cancelled));
+        }
+        let state = if output.is_error {
+            CallState::Error
+        } else {
+            CallState::Done
+        };
+        (output, state, None)
+    }
+
+    /// Replaces the task list: checks it, and sends it as `todo_changed`.
+    pub(super) fn todo_call(
+        &mut self,
+        call: &CallIn,
+        events: &EventSink,
+    ) -> (ToolOutput, CallState, Option<Stop>) {
+        if self.env.permissions.todo_denied {
+            return (
+                ToolOutput::error(todo::NOT_AVAILABLE),
+                CallState::Denied,
+                None,
+            );
+        }
+        match todo::check(&call.arguments) {
+            Ok(items) => {
+                let summary = Some(todo::summary(&items));
+                self.emit_call(events, call, CallState::Running, summary, None, None);
+                let text = todo::result_text(&items);
+                events.emit(SessionEvent::TodoChanged { items });
                 (ToolOutput::ok(text), CallState::Done, None)
             }
             Err(e) => (ToolOutput::error(e), CallState::Error, None),

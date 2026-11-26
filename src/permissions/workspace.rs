@@ -249,6 +249,20 @@ impl Workspace {
         Resolved { abs, area }
     }
 
+    /// Like [`Workspace::resolve`], but a link at the end is not
+    /// followed: the result names the link itself (RFC 0046, for moving and
+    /// deleting). The directories before it are resolved as usual.
+    pub fn resolve_entry(&self, path: &str) -> Resolved {
+        let joined = self.root.join(path);
+        let last = joined.components().next_back();
+        let abs = match (last, joined.parent()) {
+            (Some(Component::Normal(name)), Some(parent)) => resolve_path(parent).join(name),
+            _ => resolve_path(&joined),
+        };
+        let area = self.area_of(&abs);
+        Resolved { abs, area }
+    }
+
     /// A path that is already resolved, e.g. an entry found while walking
     /// a resolved directory (links are not followed).
     pub fn locate(&self, abs: &Path) -> Resolved {

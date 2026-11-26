@@ -1,4 +1,4 @@
-//! `read_file` (see `spec/tools.md`, "read_file").
+//! `read_file` (see `spec/tools-files.md`, "read_file").
 
 use std::fs;
 use std::io::{self, BufRead, BufReader};

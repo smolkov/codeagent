@@ -1,4 +1,4 @@
-//! `search_files` (see `spec/tools.md`, "search_files").
+//! `search_files` (see `spec/tools-files.md`, "search_files").
 
 use std::fs;
 use std::path::Path;

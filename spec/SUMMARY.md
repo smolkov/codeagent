@@ -28,5 +28,10 @@
 
 - [Agent loop](agent-loop.md)
 - [Tools](tools.md)
+  - [Files](tools-files.md)
+  - [Commands](tools-run.md)
+  - [Language servers](tools-lsp.md)
+  - [Web](tools-web.md)
+  - [Questions, tasks and reports](tools-model.md)
 - [Skills](skills.md)
 - [Context]()

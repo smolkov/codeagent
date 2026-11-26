@@ -140,6 +140,9 @@ pub fn sections(status: &SessionStatus, options: &Options<'_>) -> Vec<Section> {
     if let Some(turn) = this_turn(status) {
         sections.push(turn);
     }
+    if let Some(background) = background(status, options) {
+        sections.push(background);
+    }
     sections.push(totals(status, options));
     sections.push(tools(&status.stats));
     sections.push(questions(&status.stats, options));
@@ -377,6 +380,50 @@ fn this_turn(status: &SessionStatus) -> Option<Section> {
     Some(Section {
         title: "This turn".to_owned(),
         head: String::new(),
+        rows,
+    })
+}
+
+/// The background commands (RFC 0046): the running ones numbered, for
+/// the keys that stop them.
+fn background(status: &SessionStatus, options: &Options<'_>) -> Option<Section> {
+    if status.background.is_empty() {
+        return None;
+    }
+    let rule = options.rule();
+    let mut number = 0;
+    let rows = status
+        .background
+        .iter()
+        .map(|job| {
+            let size = bytes(job.bytes);
+            match job.end {
+                None => {
+                    number += 1;
+                    let ran = duration(status.now.saturating_sub(job.started));
+                    row(
+                        &format!("{number} {}", job.id),
+                        format!("{}{rule}running {ran}{rule}{size}", job.command),
+                    )
+                }
+                Some(end) => {
+                    let ended = match end {
+                        crate::tools::jobs::End::Exit(code) => format!("exit code {code}"),
+                        crate::tools::jobs::End::Signal(sig) => format!("signal {sig}"),
+                        crate::tools::jobs::End::Unknown => "ended".to_owned(),
+                    };
+                    row(
+                        &format!("  {}", job.id),
+                        format!("{}{rule}{ended}{rule}{size}", job.command),
+                    )
+                }
+            }
+        })
+        .collect();
+    let running = status.background.iter().filter(|j| j.end.is_none()).count();
+    Some(Section {
+        title: "Background".to_owned(),
+        head: format!("{running} running"),
         rows,
     })
 }
@@ -651,6 +698,7 @@ pub(crate) mod tests {
             skills: Vec::new(),
             model: None,
             limits: None,
+            background: Vec::new(),
             now: 1_793_491_200_000 + 90_000,
             server: Status {
                 pid: 7,

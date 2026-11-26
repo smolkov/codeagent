@@ -26,7 +26,7 @@
   touches, not whole files. Implement what they say.
 - Keep spec files and test files small enough to read in parts: a file
   that grows past about 800 lines is split by topic (as the
-  `spec/tui-*.md` files and the modules of `src/tui/tests/`).
+  `spec/tui-*.md` and `spec/tools-*.md` files and the modules of `src/tui/tests/`).
 - The spec is the source of truth, not the RFCs. Read an RFC only when the
   task builds or changes it (`draft` or `accepted`), or asks why something
   was decided; a `done` RFC is not read for a task that only needs to know

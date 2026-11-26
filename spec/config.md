@@ -86,6 +86,9 @@ list_files     = "allow"
 search_files   = "allow"
 edit_file      = "ask"
 write_file     = "ask"
+move_file      = "ask"
+delete_file    = "ask"
+fetch_url      = "ask"
 run_command    = "ask"
 lsp            = "allow"
 
@@ -144,11 +147,15 @@ running commands asks. A tool key may be `allow`, `ask` or `deny`. A tool not
 named in `[permissions]` keeps its default. Unknown tool names are a load
 error. The tools themselves are described in [`tools.md`](tools.md).
 
-`ask_user` (questions from the model, see [`tools.md`](tools.md),
+`ask_user` (questions from the model, see [`tools-model.md`](tools-model.md),
 "ask_user") is `allow` or `deny`, default `allow`; `ask` is a load error,
 and rules cannot name it. `deny` leaves the tool out of every request. A
 project file may set it to `deny`, not to `allow`. Like the other keys, a
 change applies to sessions started after it.
+
+`todo` (the model's task list, see [`tools-model.md`](tools-model.md), "todo") is the
+same kind of key: `allow` or `deny`, default `allow`, `ask` a load error,
+no rules, and a project file may only set `deny`.
 
 ### Tool groups
 
@@ -158,7 +165,8 @@ the group. Groups are only allowed in rules, not as tool keys.
 | Group | Tools |
 |-------|-------|
 | `read` | `read_file`, `list_files`, `search_files`, `lsp` |
-| `edit` | `edit_file`, `write_file` |
+| `edit` | `edit_file`, `write_file`, `move_file`, `delete_file` |
+| `web` | `fetch_url` |
 
 So `read = ["secrets/**"]` in `[permissions.deny]` keeps files below
 `secrets/` out of reading, listing, searching and language server questions
@@ -178,9 +186,10 @@ Rules are written in one of two forms:
   | Key | Required | Meaning |
   |-----|----------|---------|
   | `action` | yes | `allow`, `ask` or `deny`. |
-  | `tools` | yes | Tool names and groups, at least one. Either only file tools, or only `run_command`. |
+  | `tools` | yes | Tool names and groups, at least one. Only file tools, only `run_command`, or only `fetch_url`. |
   | `paths` | no | Path patterns, for file tools. Omitted: every path. |
   | `commands` | no | Command patterns, for `run_command`. Omitted: every command. |
+  | `hosts` | no | Host patterns, for `fetch_url`. Omitted: every host. |
   | `except` | no | Patterns of the same kind; when one of them matches, the rule does not apply. |
   | `message` | no | For `deny`: sent to the model with the denial. For `ask`: shown in the question and sent to the model if the user denies. Not allowed for `allow`. |
 
@@ -197,7 +206,8 @@ notation `ACTION TOOL(PATTERN)`, e.g. `deny run_command(rm)` or
 
 #### Path patterns
 
-For `read_file`, `list_files`, `search_files`, `edit_file`, `write_file`.
+For `read_file`, `list_files`, `search_files`, `edit_file`, `write_file`,
+`move_file`, `delete_file`.
 Patterns match the resolved path (see [`tools.md`](tools.md), "Paths").
 
 | Pattern | Matches |
@@ -216,6 +226,22 @@ case-sensitive. A trailing `/` is not allowed. **(assumption)**
 A path in an extra directory is matched by name patterns against its path
 below that directory, and by absolute patterns; relative patterns never
 match it.
+
+#### Host patterns
+
+For `fetch_url` (RFC 0046). A pattern is a host, without scheme, path or
+port: `docs.rs`, `127.0.0.1`, `[::1]`. `*.github.com` matches the
+subdomains of `github.com` (`raw.github.com`, `a.b.github.com`), not
+`github.com` itself; `*.` is the only wildcard, and only at the start of a
+name. Matching ignores case and a trailing `.`; an international name
+matches in its ASCII form (`bücher.example` and `xn--bcher-kva.example`
+are the same). The port of a URL does not count.
+
+A rule whose pattern is exactly the host, without `*.`, also lets
+`fetch_url` reach that host on a local or private address; see
+[`tools-web.md`](tools-web.md), "fetch_url". A rule naming a host the
+model may reach without asking also lets the model send that host
+anything in the URL: allow hosts you trust.
 
 #### Command patterns
 
@@ -317,7 +343,8 @@ For a call:
 1. Paths outside the workspace and `extra_dirs` are denied, whatever the
    rules say. Paths are resolved first (`..`, symbolic links), so a rule
    cannot be passed by spelling the path differently. `edit_file`,
-   `write_file` and redirections into an `extra_dirs` entry with
+   `write_file`, `move_file`, `delete_file` and redirections into an
+   `extra_dirs` entry with
    `access = "read"` are denied the same way.
 2. If any `deny` rule matches: deny.
 3. If any `ask` rule matches: ask.
@@ -398,7 +425,8 @@ A `deny` rule for the `edit` group protects git's own files (RFC 0035):
 
 Hooks in `.git/hooks` and settings like `core.fsmonitor` or
 `core.hooksPath` in `.git/config` make `git` run commands later, outside
-any permission check. So `edit_file`, `write_file` and redirections
+any permission check. So `edit_file`, `write_file`, `move_file`,
+`delete_file` and redirections
 (`echo x > .git/config`) may not write there, whatever `allow` rule
 matches; `.git` alone also covers the `.git` file of a submodule or
 worktree, which names the git directory. Reading stays allowed, and `git`
@@ -484,7 +512,7 @@ repository:
   `[permissions.ask]` and `[permissions.deny]` or detailed `ask` and `deny`
   rules, with `except` and `message`.
 - It may not set a tool key to `allow`, have a `[permissions.allow]` table,
-  add detailed `allow` rules, set `ask_user` to `allow`, or set
+  add detailed `allow` rules, set `ask_user` or `todo` to `allow`, or set
   `extra_dirs` or `builtin_except`. Such a file is rejected with an error
   naming the file and key.
 - Its rules are added to the user file's rules; for a tool key, the stricter
@@ -593,7 +621,8 @@ With `enabled = true` (Linux only; on other systems it is a load error),
   stays), and each entry of `hide` (absolute or `~/…`). A directory
   becomes an empty one, a file an empty file; one that does not exist is
   passed over.
-- `network = false` gives the command no network but loopback.
+- `network = false` gives the command no network but loopback, and
+  leaves `fetch_url` out of requests (see [`tools-web.md`](tools-web.md)).
 - The command gets its own PID namespace and session (`--unshare-pid`,
   `--new-session`, so it cannot type into the terminal), and ends with
   `codeagent`'s process.
@@ -630,7 +659,7 @@ after it, and to `codeagent commit`.
 
 ## LSP
 
-Language servers for the `lsp` tool (see [`tools.md`](tools.md), "lsp").
+Language servers for the `lsp` tool (see [`tools-lsp.md`](tools-lsp.md), "lsp").
 In the user file; a project file may only turn them off (see below).
 
 ```toml
@@ -690,7 +719,7 @@ question of its own, because a language server runs code of the project
 (build scripts, macros, plugins), as `cargo build` does:
 
 - `start = "ask"` (the default) asks once per server and session (see
-  [`tools.md`](tools.md), "lsp"). Where no one can answer (`codeagent run`
+  [`tools-lsp.md`](tools-lsp.md), "lsp"). Where no one can answer (`codeagent run`
   without a terminal, `--no-ask`), the tool is not offered.
 - `"allow"` starts servers without asking; `--yes` in `codeagent run` does too.
 - `"deny"` never starts servers; the tool is not offered.
@@ -1047,9 +1076,12 @@ It is an error when:
   `[permissions.deny]` is not a tool or group, its value is not a list of
   strings, or a pattern is empty or invalid;
 - a command pattern has unbalanced quotes, or uses `|` in an `allow` rule;
-- a detailed rule has no `action` or `tools`, mixes file tools and
-  `run_command`, has `paths` for `run_command` or `commands` for file tools,
-  or has a `message` with `action = "allow"`;
+- a detailed rule has no `action` or `tools`, mixes file tools,
+  `run_command` and `fetch_url`, has a pattern list that does not fit its
+  tools (`paths` for file tools, `commands` for `run_command`, `hosts` for
+  `fetch_url`), or has a `message` with `action = "allow"`;
+- a host pattern has a scheme, path or port, or `*` other than a leading
+  `*.` of a name;
 - a path pattern ends in `/`;
 - an `extra_dirs` entry is not absolute or `~/`, or has an unknown `access`;
 - `[lsp]` has a server name with other characters than letters, digits,

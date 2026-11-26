@@ -208,6 +208,7 @@ impl Shared {
             )
             .map(Arc::new),
             env: Env {
+                jobs: Arc::default(),
                 permissions: Arc::new(config.permissions.clone()),
                 session: Arc::new(SessionRules::default()),
                 workspace: Arc::new(ws),
@@ -435,9 +436,11 @@ impl Shared {
             };
             (entry.store.clone(), saved)
         };
+        let mut background = Vec::new();
         let (session, stats, clients, active) = match (found, saved) {
             (Found::Running(handle), _) => {
                 let report = handle.report().await.ok_or_else(session::gone)?;
+                background = report.background;
                 (report.info, report.stats, report.clients, report.skills)
             }
             (Found::Saved, Some(meta)) => {
@@ -508,6 +511,7 @@ impl Shared {
                 skills,
                 model,
                 limits,
+                background,
                 now: now_ms(),
                 server: self.server_status().await,
             }),
@@ -642,6 +646,19 @@ impl Conn {
                 sessions: shared.list().await,
             }),
             Request::Kill { session } => self.kill(&session).await,
+            Request::StopCommand { session, id } => match shared.find(&session) {
+                Ok((_, Found::Running(handle))) => match handle.jobs().await {
+                    Some(jobs) if jobs.stop_one(&id).await => Ok(Payload::Done),
+                    Some(_) => Err(ErrorReply::usage(format!(
+                        "{session} has no running background command {id}"
+                    ))),
+                    None => Err(session::gone()),
+                },
+                Ok((_, Found::Saved)) => Err(ErrorReply::usage(format!(
+                    "{session} is not running; its background commands ended with it"
+                ))),
+                Err(e) => Err(e),
+            },
             Request::Rename { session, name } => self.rename(&session, name),
             Request::Detach { session } => shared.find(&session).map(|(id, found)| {
                 if let Found::Running(handle) = found {

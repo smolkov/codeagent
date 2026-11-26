@@ -44,8 +44,10 @@ async fn plain_answer() {
     let request = &f.requests()[0];
     assert_eq!(request.model, "model-1");
     assert_eq!(request.max_output_tokens, Some(1000));
-    assert_eq!(request.tools.len(), 7);
-    assert_eq!(request.tools[6].name, "ask_user");
+    assert_eq!(request.tools.len(), 12);
+    assert_eq!(request.tools[9].name, "ask_user");
+    assert_eq!(request.tools[10].name, "todo");
+    assert_eq!(request.tools[11].name, "command_output");
     assert!(request.system.contains("Today: 2026-11-01"));
 }
 

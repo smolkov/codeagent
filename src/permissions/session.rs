@@ -63,6 +63,64 @@ pub fn path_proposals(tool: Tool, path: &Resolved) -> Vec<Proposal> {
     out
 }
 
+/// Proposals for `move_file` (RFC 0046), narrowest first: both paths in
+/// one proposal (a directory as `DIR/**`), then the directories both lie
+/// in, up to the workspace or extra directory.
+pub fn move_proposals(tool: Tool, from: &Resolved, to: &Resolved, dir: bool) -> Vec<Proposal> {
+    let place = |path: &Resolved| -> Option<(std::path::PathBuf, bool, std::path::PathBuf)> {
+        match &path.area {
+            Area::Workspace(rel) => Some((rel.clone(), true, std::path::PathBuf::new())),
+            Area::Extra { dir, .. } => Some((path.abs.clone(), false, dir.clone())),
+            Area::Outside => None,
+        }
+    };
+    let (Some((a, relative, stop)), Some((b, b_relative, b_stop))) = (place(from), place(to))
+    else {
+        return Vec::new();
+    };
+    let rule = |pattern: String| format!("{}({pattern})", tool.name());
+    let own = |p: &Path| {
+        if dir {
+            path_pattern::below(p, relative)
+        } else {
+            path_pattern::literal(p, relative)
+        }
+    };
+    let mut first = vec![rule(own(&a))];
+    let second = rule(own(&b));
+    if !first.contains(&second) {
+        first.push(second);
+    }
+    let mut out = vec![first];
+    // Wider: the directories both lie in, when they are in the same area.
+    if relative != b_relative || stop != b_stop {
+        return out;
+    }
+    let mut common = a.parent();
+    while let Some(d) = common {
+        if b.starts_with(d) {
+            break;
+        }
+        common = d.parent();
+    }
+    let mut first_dir = true;
+    while let Some(d) = common {
+        if !relative && !d.starts_with(&stop) {
+            break;
+        }
+        out.push(vec![rule(path_pattern::below(d, relative))]);
+        if first_dir {
+            out.push(vec![format!("edit({})", path_pattern::below(d, relative))]);
+        }
+        first_dir = false;
+        if d == stop || d.as_os_str().is_empty() {
+            break;
+        }
+        common = d.parent();
+    }
+    out
+}
+
 /// Proposals for `run_command`: every part that asks, with all its words,
 /// then with fewer words, down to the command name. Redirections that ask
 /// get a `write_file` or `read_file` rule in every proposal. Empty when a

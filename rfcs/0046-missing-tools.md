@@ -1,7 +1,7 @@
 # Missing tools: task list, several edits, move and delete, fetch, background commands
 
 - RFC: 0046
-- Status: draft
+- Status: done
 - Spec: [`spec/tools.md`](../spec/tools.md), the tool table, "Permissions",
   "edit_file", "run_command", "Open questions" 2 and 4;
   [`spec/config.md`](../spec/config.md), "Tool defaults", "Tool groups",
@@ -38,7 +38,7 @@ order they pay off. Each is a step of its own and can be dropped alone.
 - The model cannot read the docs of a crate version or an issue the user
   names; it guesses or runs `curl`, which asks as a command and returns raw
   HTML.
-- A server started with `&` is stopped when the call ends (`tools.md`,
+- A server started with `&` is stopped when the call ends (`tools-run.md`,
   "run_command"), so the model cannot start one and test against it.
 
 ## Scope
@@ -77,9 +77,12 @@ save tokens.
   the event log (`todo_changed`), so a resumed or late client shows it.
 - The TUI shows the list above the activity line while a turn runs, with
   `✓` for done and the active item bold; at most 8 rows, the active one
-  visible. After the turn it folds to `3/5 done`. `Ctrl-T` shows or hides
-  it **(proposal)**.
+  visible. After the turn it folds to `3/5 done`, until all items are
+  done. No key shows or hides it: `Ctrl-T` is taken by the tool previews
+  (changed after acceptance, by the user's decision in step 2).
 - `codeagent run` prints nothing for it; `--report` gets the last list.
+- `codeagent chat` prints one line for each change, `tasks 2/5 done · now:
+  Fix the parser` (open question 3).
 
 ### Move and delete
 
@@ -94,13 +97,19 @@ save tokens.
   rules too, so a `deny` below makes the call fail before anything changes.
   `.git/` and the other built-in denied paths stay denied.
 - With RFC 0045, the old content is saved before the change, as for
-  `write_file`; a directory with more than 1000 files is refused
-  **(proposal)**.
+  `write_file`. A directory with more than 1000 entries is refused already
+  now: the limit also bounds the walk for the checks (step 3).
+- Decided in step 3: the moved or deleted paths themselves, not only those
+  below a directory, are also checked with the `read` rules, so `move_file
+  .env a.txt` cannot pass the secret rules; a move across file systems is
+  an error, not a copy; the report lists moves and deletes as changes
+  (`moved` with `from`, `deleted`).
 
 ### Fetching pages
 
-`fetch_url {url, max_chars}`: `GET` of an `http`/`https` URL, through the
-same HTTP client as the providers.
+`fetch_url {url, max_chars}`: `GET` of an `http`/`https` URL, with the
+same HTTP crate as the providers but a client of its own (no proxy, no
+redirects, a resolver that checks addresses; changed in step 4).
 
 - HTML becomes Markdown-like text (headings, lists, code blocks, links);
   other text types are returned as they are; binary types are an error.
@@ -117,6 +126,13 @@ same HTTP client as the providers.
 - With `[sandbox] network = false`, `fetch_url` is left out of requests.
 - The result is data, like tool output, and the system prompt says so;
   secrets in it are hidden (RFC 0030).
+- Decided in step 4, after its security review (`spec/security.md`,
+  "Findings", 0046): HTML is converted by our own code on html5ever's
+  tokenizer, not `html2text`, which took quadratic time on nested
+  elements; no proxy, so the address check holds; the connection's resolver
+  checks every address (no DNS rebinding); a redirect to another host that
+  asks stops the call and names the target; `max_chars` is at most 30 000,
+  what any result can give the model.
 
 ### Background commands
 
@@ -131,11 +147,19 @@ same HTTP client as the providers.
   with the session, with `/clear`, and when the server stops; not when a
   turn ends. The status box lists them, with a key to stop one.
 - Sandbox, environment and process group as for any `run_command`.
+- Decided in step 5: `command_output` also takes `wait_s` (0–60), so the
+  model need not poll; the status box numbers the running commands and a
+  digit stops one after a yes, through a new request `stop_command`
+  (protocol 15); the 16 newest commands stay readable; ids go on after a
+  resume; `timeout_s` with `background` is an error. A command outside the
+  sandbox outlives a server killed with `SIGKILL` (an accepted risk in
+  `spec/security.md`).
 
 ## Dependencies
 
-- An HTML-to-text crate for `fetch_url`, e.g. `html2text` **(proposal)**;
-  reviewed in the step that adds it, as `spec/security.md` asks.
+- `html5ever` (its tokenizer only) for `fetch_url`, and `url` as a direct
+  dependency (already used by reqwest), reviewed in step 4. `html2text`
+  was proposed first and dropped (see "Fetching pages").
 
 ## Spec changes
 
@@ -155,32 +179,32 @@ same HTTP client as the providers.
 ## Implementation plan
 
 1. **Several edits**
-   - Status: todo
+   - Status: done
    - Files: `src/tools/edit_file.rs`, `spec/tools.md`
    - Result: `edits` works; one diff, one question.
    - Tests: unit tests: edits in order, one failing edit writes nothing, both
      forms given, the limit, CRLF; `ci/bench.sh` before and after.
 2. **Task list**
-   - Status: todo
+   - Status: done
    - Files: `src/tools/todo.rs`, `src/protocol/`, `src/tui/`
    - Result: the tool, the event, the list in the TUI, saved and replayed.
    - Tests: tool tests for the checks; frame snapshots of the list running
      and folded; replay on attach.
 3. **Move and delete**
-   - Status: todo
+   - Status: done
    - Files: `src/tools/move_file.rs`, `src/tools/delete_file.rs`,
      `src/permissions/`
    - Result: both tools with path rules and the `edit` group.
    - Tests: a `deny` below a directory fails the call before any change; a
      link is removed, not followed; paths outside the workspace; `.git/`.
 4. **Fetching pages**
-   - Status: todo
+   - Status: done
    - Files: `src/tools/fetch_url.rs`, `src/permissions/`, `Cargo.toml`
    - Result: the tool, host rules, the `web` group.
    - Tests: a local test server: HTML to text, size and time limits,
      redirects into a private address refused, a binary type; `ci/audit.sh`.
 5. **Background commands**
-   - Status: todo
+   - Status: done
    - Files: `src/tools/run_command.rs`, `src/tools/command_output.rs`,
      `src/session/`, `src/tui/status.rs`
    - Result: start, read, stop; ended with the session and `/clear`.
@@ -199,8 +223,11 @@ same HTTP client as the providers.
 
 ## Open questions
 
-1. Are all five wanted, or only some, and in this order?
-2. Is a `web_search` tool wanted, and with which service (it needs a key)?
-3. Should `todo` be shown in `codeagent chat` too?
-4. Should private addresses need a rule (as proposed), or be refused
-   always?
+1. ~~Are all five wanted, or only some, and in this order?~~ All five, in
+   this order.
+2. ~~Is a `web_search` tool wanted, and with which service (it needs a
+   key)?~~ Out of scope (see Scope); a later RFC.
+3. ~~Should `todo` be shown in `codeagent chat` too?~~ Yes, one line for
+   each change (step 2).
+4. ~~Should private addresses need a rule (as proposed), or be refused
+   always?~~ A rule naming the exact host, without `*.` (step 4).

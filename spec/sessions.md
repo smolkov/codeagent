@@ -76,7 +76,9 @@ Statements marked **(assumption)** need a decision from the user.
 - **Working and waiting:** see [Background work](#background-work).
 - **Kill:** ends the session and deletes its saved files and its
   [scratch directory](#scratch-directory). A running turn is
-  cancelled first (same as cancelling in the TUI). Attached clients get
+  cancelled first (same as cancelling in the TUI), then its background
+  commands are stopped (see `spec/tools-run.md`, "Background commands");
+  a server stop stops them too. Attached clients get
   `ended`; TUIs show "session ended" and offer the session list.
 - **Failure:** if a session's task fails (a bug, a panic), the session
   sends `error` and `ended` with reason `failed` and becomes `saved` again;
@@ -108,7 +110,7 @@ full output of a long command.
   not ask (see `spec/config.md`, "Built-in rules"). Redirections of
   `run_command` into it, also as `$TMPDIR/…` and `$CODEAGENT_TMP/…`, do
   not ask either; the command itself is checked as always. Commands get it
-  as `TMPDIR` and `CODEAGENT_TMP` (see `spec/tools.md`, "run_command"), and
+  as `TMPDIR` and `CODEAGENT_TMP` (see `spec/tools-run.md`, "run_command"), and
   the system prompt names it.
 - **Removed** with everything in it, without following links, when the
   session is killed, and when `codeagent run` ends unless `--keep-tmp` was
@@ -224,7 +226,7 @@ A permission question also has:
 | `proposals` | Allow rules for "always", narrowest first (see [`tools.md`](tools.md), "Permissions"). |
 | `text` | The model's text in the same answer before the tool call, if any, so the user sees what the model said it was about to do. |
 
-Starting a language server (see [`tools.md`](tools.md), "lsp") is a
+Starting a language server (see [`tools-lsp.md`](tools-lsp.md), "lsp") is a
 permission question too: `call` is the `lsp` call, `details` are of the
 kind `lsp_start` (server, command, root, environment), the reason is
 `starting a language server ([lsp] start = "ask")`, there are no proposals,
@@ -234,7 +236,7 @@ and its choices have no "always". Its `summary` is
 A limit question has the limit and the counts reached instead of `call`,
 `details` and `proposals`.
 
-A question from the model (`ask_user`, see [`tools.md`](tools.md),
+A question from the model (`ask_user`, see [`tools-model.md`](tools-model.md),
 "ask_user") has instead:
 
 | Field | Meaning |
@@ -282,7 +284,7 @@ choice or rule is rejected with a message, and the question stays open.
 
 Before running an `edit_file` or `write_file` call that was allowed, the
 server checks the file again; if it changed since the question opened, the
-call fails (see [`tools.md`](tools.md), "edit_file").
+call fails (see [`tools-files.md`](tools-files.md), "edit_file").
 
 ### Clients
 

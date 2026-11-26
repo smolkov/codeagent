@@ -1,4 +1,4 @@
-//! `lsp`: questions to a language server (RFC 0019; see `spec/tools.md`,
+//! `lsp`: questions to a language server (RFC 0019; see `spec/tools-lsp.md`,
 //! "lsp").
 //!
 //! [`prepare`] checks the arguments and the path, finds the server and the

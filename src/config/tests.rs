@@ -600,15 +600,27 @@ fn detailed_rule_errors() {
         ),
         (
             "action = \"deny\"\ntools = [\"read\", \"run_command\"]",
-            "mixes file tools and run_command",
+            "mixes file tools, run_command and fetch_url",
         ),
         (
             "action = \"deny\"\ntools = [\"run_command\"]\npaths = [\"x\"]",
-            "`paths` is for file tools",
+            "`paths` does not fit these tools; use `commands` for run_command",
         ),
         (
             "action = \"deny\"\ntools = [\"edit\"]\ncommands = [\"x\"]",
-            "`commands` is for run_command",
+            "`commands` does not fit these tools; use `paths` for file tools",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"fetch_url\"]\npaths = [\"x\"]",
+            "`paths` does not fit these tools; use `hosts` for fetch_url",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"web\"]\nhosts = [\"https://x.org\"]",
+            "no scheme, path or port",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"web\", \"read\"]",
+            "mixes file tools, run_command and fetch_url",
         ),
         (
             "action = \"allow\"\ntools = [\"edit\"]\nmessage = \"m\"",
@@ -717,6 +729,35 @@ fn ask_user_key() {
     assert!(
         e.iter()
             .any(|e| e.contains("a project file may not set ask_user to allow")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn todo_key() {
+    assert!(!ok(BASE).permissions.todo_denied);
+    assert!(
+        ok(&with("[permissions]\ntodo = \"deny\"\n"))
+            .permissions
+            .todo_denied
+    );
+    let e = errs(&with("[permissions]\ntodo = \"ask\"\n"), None);
+    assert!(
+        e.iter()
+            .any(|e| e.contains("permissions.todo") && e.contains("allow or deny")),
+        "{e:?}"
+    );
+    let config = load_with(
+        &with(""),
+        Some("[permissions]\ntodo = \"deny\"\n"),
+        &Environment::default(),
+    )
+    .unwrap();
+    assert!(config.permissions.todo_denied);
+    let e = errs(&with(""), Some("[permissions]\ntodo = \"allow\"\n"));
+    assert!(
+        e.iter()
+            .any(|e| e.contains("a project file may not set todo to allow")),
         "{e:?}"
     );
 }
