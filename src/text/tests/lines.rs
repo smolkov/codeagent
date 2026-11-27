@@ -236,3 +236,22 @@ fn hidden_secrets_on_the_tool_line() {
         "exit code 0, 1 secret hidden"
     );
 }
+
+#[test]
+fn generate_image_tool_line_names_the_image() {
+    let one = "created assets/send.png (PNG 1024×1024, 1.3 MB) with openai/image";
+    assert_eq!(
+        short_result("generate_image", CallState::Done, one),
+        "PNG 1024×1024, 1.3 MB"
+    );
+    let two = format!("{one}\n{}", one.replace("send", "send-2"));
+    assert_eq!(
+        short_result("generate_image", CallState::Done, &two),
+        "2 images"
+    );
+    let short = format!("{one}\nopenai/image made 1 of 2 images");
+    assert_eq!(
+        short_result("generate_image", CallState::Done, &short),
+        "1 image"
+    );
+}

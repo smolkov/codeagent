@@ -94,6 +94,26 @@ pub struct Model {
     /// Whether the model reads images (RFC 0034). Default: `false` for
     /// `openai-compatible`, where many local models read only text.
     pub images: bool,
+    /// A chat model, or one that makes images (RFC 0047).
+    pub kind: ModelKind,
+}
+
+/// What a model is for (RFC 0047).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ModelKind {
+    #[default]
+    Chat,
+    /// Makes images for `generate_image`; never a chat model.
+    Image,
+}
+
+impl ModelKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            ModelKind::Chat => "chat",
+            ModelKind::Image => "image",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -383,6 +403,9 @@ pub struct Config {
     pub keep_env: Vec<String>,
     /// `[sandbox]` (RFC 0035).
     pub sandbox: Sandbox,
+    /// `[tools] image_model`: the model of `generate_image`; without one
+    /// the tool is not offered (RFC 0047).
+    pub image_model: Option<ModelRef>,
     /// Warnings that do not stop loading, one line each: an `api_key` in a
     /// file others can read (RFC 0035).
     pub warnings: Vec<String>,
@@ -445,6 +468,7 @@ pub struct ThemeWarning {
 
 impl Config {
     /// Resolves `provider/model`, or `model` when only one provider has it.
+    /// Only chat models: an image model is never a session's model.
     pub fn resolve_model(&self, text: &str) -> Result<ModelRef, String> {
         let declared: Vec<(&str, &str)> = self
             .providers
@@ -452,8 +476,9 @@ impl Config {
             .flat_map(|(p, provider)| {
                 provider
                     .models
-                    .keys()
-                    .map(move |m| (p.as_str(), m.as_str()))
+                    .iter()
+                    .filter(|(_, m)| m.kind == ModelKind::Chat)
+                    .map(move |(m, _)| (p.as_str(), m.as_str()))
             })
             .collect();
         resolve(&declared, text)
@@ -462,6 +487,11 @@ impl Config {
     pub fn model(&self, model: &ModelRef) -> Option<(&Provider, &Model)> {
         let provider = self.providers.get(&model.provider)?;
         Some((provider, provider.models.get(&model.model)?))
+    }
+
+    /// The image model of `generate_image`, if one is configured.
+    pub fn image(&self) -> Option<(&Provider, &Model)> {
+        self.model(self.image_model.as_ref()?)
     }
 }
 
@@ -717,18 +747,28 @@ fn build(
 
     // Every model named in the user file, valid or not, so that one bad
     // model does not also make every reference to it an error.
-    let declared_owned: Vec<(String, String)> = user_file
-        .providers
-        .iter()
-        .flat_map(|(p, provider)| {
-            provider
-                .get_ref()
-                .models
-                .keys()
-                .map(move |m| (p.clone(), m.clone()))
-        })
-        .collect();
+    // Chat models and image models are named apart (RFC 0047).
+    let named = |image: bool| -> Vec<(String, String)> {
+        user_file
+            .providers
+            .iter()
+            .flat_map(|(p, provider)| {
+                provider
+                    .get_ref()
+                    .models
+                    .iter()
+                    .filter(move |(_, m)| m.get_ref().is_image() == image)
+                    .map(move |(m, _)| (p.clone(), m.clone()))
+            })
+            .collect()
+    };
+    let declared_owned = named(false);
+    let images_owned = named(true);
     let declared: Vec<(&str, &str)> = declared_owned
+        .iter()
+        .map(|(p, m)| (p.as_str(), m.as_str()))
+        .collect();
+    let declared_images: Vec<(&str, &str)> = images_owned
         .iter()
         .map(|(p, m)| (p.as_str(), m.as_str()))
         .collect();
@@ -876,6 +916,29 @@ fn build(
         default_given = true;
         default_model = resolve_at(user, value, "default_model", &mut errors);
     }
+    let mut image_model = None;
+    if let Some(value) = user_file
+        .tools
+        .as_ref()
+        .and_then(|t| t.image_model.as_ref())
+    {
+        match resolve(&declared_images, value.get_ref()) {
+            Ok(model) => image_model = Some(model),
+            Err(_) if resolve(&declared, value.get_ref()).is_ok() => errors.push(user.error(
+                Some(value.span()),
+                Some("tools.image_model".into()),
+                format!(
+                    "`{}` is a chat model; set kind = \"image\" on an image model",
+                    value.get_ref()
+                ),
+            )),
+            Err(message) => errors.push(user.error(
+                Some(value.span()),
+                Some("tools.image_model".into()),
+                message.replace("unknown model", "unknown image model"),
+            )),
+        }
+    }
     let mut commit = Commit::default();
     if let Some(file) = user_file.commit {
         if let Some(value) = &file.model {
@@ -894,6 +957,7 @@ fn build(
             ("session", &file.session),
             ("run_command", &file.run_command),
             ("sandbox", &file.sandbox),
+            ("tools", &file.tools),
         ] {
             if let Some(value) = value {
                 errors.push(ctx.error(
@@ -975,6 +1039,7 @@ fn build(
             skills,
             keep_env,
             sandbox,
+            image_model,
             warnings: Vec::new(),
         }),
         _ => Err(ConfigErrors(errors)),
@@ -1192,6 +1257,25 @@ fn build_model(
             String::new()
         }
     };
+    let kind = match file.kind.as_ref().map(|k| (k, k.get_ref().as_str())) {
+        None | Some((_, "chat")) => ModelKind::Chat,
+        Some((_, "image")) => ModelKind::Image,
+        Some((k, other)) => {
+            errors.push(ctx.error(
+                Some(k.span()),
+                Some(format!("{key}.kind")),
+                format!("unknown kind `{other}`; use chat or image"),
+            ));
+            ModelKind::Chat
+        }
+    };
+    if kind == ModelKind::Image && api == Some(Api::Anthropic) {
+        errors.push(ctx.error(
+            Some(span.clone()),
+            Some(format!("{key}.kind")),
+            "the anthropic API makes no images; use an openai-compatible or gemini provider",
+        ));
+    }
     let context_window = match &file.context_window {
         Some(_) => int_key(
             ctx,
@@ -1201,6 +1285,8 @@ fn build_model(
             0,
             errors,
         ),
+        // An image model has no context (RFC 0047).
+        None if kind == ModelKind::Image => 0,
         None => {
             errors.push(ctx.error(Some(span), Some(key.clone()), "missing context_window"));
             0
@@ -1235,7 +1321,9 @@ fn build_model(
         context_window: u64::try_from(context_window).unwrap_or(0),
         max_output_tokens: max_output_tokens.and_then(|n| u64::try_from(n).ok()),
         temperature: file.temperature.map(Spanned::into_inner),
-        images: file.images.unwrap_or(api != Some(Api::OpenAiCompatible)),
+        images: kind == ModelKind::Chat
+            && file.images.unwrap_or(api != Some(Api::OpenAiCompatible)),
+        kind,
     })
 }
 

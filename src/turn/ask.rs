@@ -30,6 +30,10 @@ impl Runner {
         if self.env.lsp.as_deref().is_some_and(|l| l.offered()) {
             specs.push(tools::lsp::spec());
         }
+        // Only with an image model (RFC 0047).
+        if self.env.images.is_some() {
+            specs.push(tools::generate_image::spec());
+        }
         if self.offers_ask_user() {
             specs.push(ask_user::spec());
         }

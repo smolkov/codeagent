@@ -17,6 +17,23 @@ pub struct ToolOutput {
     /// What the TUI shows: the whole result, up to [`FULL_BYTES`].
     pub full: String,
     pub is_error: bool,
+    /// Images the model gets with the result (RFC 0047): a made image for a
+    /// model that reads images. Not text, not shown.
+    #[serde(skip)]
+    pub images: Vec<crate::image::Image>,
+    /// What an image model made in this call, for the statistics.
+    #[serde(skip)]
+    pub made: Option<ImagesMade>,
+}
+
+/// Images an image model made in one call (RFC 0047).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImagesMade {
+    /// `provider/model`.
+    pub model: String,
+    pub images: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
 }
 
 impl ToolOutput {
@@ -34,6 +51,8 @@ impl ToolOutput {
             text: cut_for_model(&full),
             full,
             is_error,
+            images: Vec::new(),
+            made: None,
         }
     }
 }

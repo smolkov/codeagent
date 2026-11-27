@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 use crate::events::{Answer, Question, SessionEvent, State};
 
 /// The protocol version; a new message or event kind needs a new one.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// The longest message accepted, in bytes.
 pub const MAX_LINE: usize = 16 << 20;
@@ -152,6 +152,15 @@ pub enum Request {
     SetSkills {
         session: String,
         names: Vec<String>,
+    },
+    /// Makes an image with the session's image model and writes it to
+    /// `path` in its workspace (`/image-gen`, RFC 0047): the user asked,
+    /// so there is no question; the workspace boundary and the deny rules
+    /// hold. Answered with `done`; the log gets a notice.
+    GenerateImage {
+        session: String,
+        path: String,
+        prompt: String,
     },
     /// Answers the open question; the response says whether it counted.
     Answer {

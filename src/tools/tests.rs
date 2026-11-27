@@ -17,6 +17,7 @@ use super::*;
 
 mod edits;
 mod files;
+mod images;
 mod jobs;
 mod web;
 
@@ -53,6 +54,7 @@ impl Fixture {
             workspace: Arc::new(Workspace::new(&root, &[], None).unwrap()),
             lsp: None,
             jobs: Arc::default(),
+            images: None,
         };
         Fixture { tmp, env }
     }
@@ -115,9 +117,11 @@ impl Fixture {
 
 #[test]
 fn specs_cover_all_tools() {
-    // `lsp` is added by the agent when the session has a server.
+    // `lsp` is added by the agent when the session has a server,
+    // `generate_image` when it has an image model.
     let mut names: Vec<String> = specs().into_iter().map(|s| s.name).collect();
     names.push(super::lsp::spec().name);
+    names.push(super::generate_image::spec().name);
     names.sort();
     let mut all = Tool::ALL.map(|t| t.name().to_owned());
     all.sort();

@@ -121,6 +121,7 @@ fn tool_text(call: &ToolCall) -> String {
         "move_file" => "Moving",
         "delete_file" => "Deleting",
         "fetch_url" => "Fetching",
+        "generate_image" => "Drawing",
         "command_output" => "Reading the output of",
         "ask_user" => "Asking",
         "todo" => return "Updating tasks".to_owned(),

@@ -1815,3 +1815,88 @@ fn a_project_file_must_be_a_bounded_regular_file() {
     std::fs::write(&file, "default_model = \"qwen\"\n").unwrap();
     assert!(load(&options).is_ok());
 }
+
+/// An OpenAI provider with a chat model and an image model (RFC 0047).
+const IMAGES: &str = "[providers.openai]\napi = \"openai-compatible\"\nbase_url = \"https://api.openai.com/v1\"\n\
+    [providers.openai.models.image]\nid = \"gpt-image-1\"\nkind = \"image\"\n";
+
+#[test]
+fn image_models_and_the_image_model_key() {
+    let config = ok(&with(&format!(
+        "{IMAGES}[tools]\nimage_model = \"openai/image\"\n"
+    )));
+    let (provider, model) = config.image().unwrap();
+    assert_eq!(
+        (provider.name.as_str(), model.id.as_str()),
+        ("openai", "gpt-image-1")
+    );
+    assert_eq!(model.kind, ModelKind::Image);
+    assert!(!model.images);
+    // The short form works too; without the key the tool is not offered.
+    let config = ok(&with(&format!(
+        "{IMAGES}[tools]\nimage_model = \"image\"\n"
+    )));
+    assert_eq!(config.image_model.unwrap().to_string(), "openai/image");
+    let config = ok(&with(IMAGES));
+    assert!(config.image_model.is_none());
+    // An image model is no session's model.
+    assert!(config.resolve_model("openai/image").is_err());
+    assert!(config.resolve_model("image").is_err());
+    assert!(config.resolve_model("local/qwen").is_ok());
+}
+
+#[test]
+fn image_model_errors() {
+    let e = errs(&with("[tools]\nimage_model = \"local/qwen\"\n"), None);
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].contains("tools.image_model: `local/qwen` is a chat model"),
+        "{e:?}"
+    );
+    let e = errs(&with("[tools]\nimage_model = \"openai/none\"\n"), None);
+    assert!(
+        e[0].contains("tools.image_model: unknown image model `openai/none`"),
+        "{e:?}"
+    );
+    let e = errs(
+        &with("[providers.anthropic.models.draw]\nid = \"x\"\nkind = \"image\"\n"),
+        None,
+    );
+    assert!(
+        e[0].contains("draw.kind: the anthropic API makes no images"),
+        "{e:?}"
+    );
+    let e = errs(
+        &with("[providers.local.models.odd]\nid = \"x\"\ncontext_window = 1\nkind = \"video\"\n"),
+        None,
+    );
+    assert!(
+        e[0].contains("odd.kind: unknown kind `video`; use chat or image"),
+        "{e:?}"
+    );
+    // default_model and commit.model name chat models only.
+    let e = errs(
+        &format!(
+            "{}\n{IMAGES}",
+            BASE.replace("anthropic/sonnet", "openai/image")
+        ),
+        None,
+    );
+    assert!(
+        e[0].contains("default_model: unknown model `openai/image`"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn project_may_not_set_tools() {
+    let e = errs(
+        &with(IMAGES),
+        Some("[tools]\nimage_model = \"openai/image\"\n"),
+    );
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with("project.toml:1: tools: only allowed in the user file"),
+        "{e:?}"
+    );
+}

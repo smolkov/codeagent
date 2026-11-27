@@ -51,7 +51,8 @@ pub fn path_proposals(tool: Tool, path: &Resolved) -> Vec<Proposal> {
     let mut first = true;
     while let Some(d) = dir {
         out.push(rule(tool.name(), path_pattern::below(d, relative)));
-        if first && tool.writes() {
+        // `edit` does not hold `generate_image` (RFC 0047).
+        if first && tool.writes() && tool != Tool::GenerateImage {
             out.push(rule("edit", path_pattern::below(d, relative)));
         }
         first = false;

@@ -37,6 +37,9 @@ pub struct Details {
     laid_out: Option<(usize, bool, usize)>,
     /// Rows the view shows at once, from the last layout.
     pub height: usize,
+    /// A file `o` opens with the system viewer: the image of a
+    /// `generate_image` call (RFC 0047), as the call shows it.
+    pub open: Option<String>,
 }
 
 impl Details {
@@ -57,6 +60,7 @@ impl Details {
             width: 0,
             laid_out: None,
             height: 1,
+            open: None,
         }
     }
 

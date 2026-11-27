@@ -162,6 +162,17 @@ pub enum SessionEvent {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         model: String,
     },
+    /// An image model made images (RFC 0047): `generate_image` or
+    /// `/image-gen`. Not a request of the chat model, so not a `usage`.
+    ImagesMade {
+        /// `provider/model` of the image model.
+        model: String,
+        images: u64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        input_tokens: u64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        output_tokens: u64,
+    },
     Error {
         message: String,
     },

@@ -315,6 +315,43 @@ fn permission(out: &mut String, question: &Question, p: &Permission, style: &Sty
             label(out, "asks", &p.reason_text);
             entry_list(out, listed, *entries, unicode);
         }
+        Details::GenerateImage {
+            paths,
+            prompt,
+            model,
+            size,
+            count,
+            background,
+            format,
+            references,
+            mask,
+            replaces,
+        } => {
+            let mut what = format!("{model}, {format} {size}");
+            if *count > 1 {
+                let _ = write!(what, ", {count} images");
+            }
+            if let Some(background) = background {
+                let _ = write!(what, ", {background} background");
+            }
+            label(out, "image", &what);
+            for path in paths {
+                label(
+                    out,
+                    if *replaces { "file" } else { "new file" },
+                    &where_(path),
+                );
+            }
+            for path in references {
+                label(out, "sends", &where_(path));
+            }
+            if let Some(mask) = mask {
+                label(out, "mask", &where_(mask));
+            }
+            label(out, "asks", &p.reason_text);
+            // The whole prompt: it is what the user pays for.
+            block(out, &prompt.text);
+        }
         Details::FetchUrl { url, host, private } => {
             label(out, "fetch", url);
             if *private {

@@ -209,6 +209,10 @@ impl Shared {
             .map(Arc::new),
             env: Env {
                 jobs: Arc::default(),
+                images: crate::tools::generate_image::ImageEnv::from_config(
+                    &config,
+                    &self.load.env,
+                ),
                 permissions: Arc::new(config.permissions.clone()),
                 session: Arc::new(SessionRules::default()),
                 workspace: Arc::new(ws),
@@ -395,7 +399,12 @@ impl Shared {
         let config = self.config(workspace.unwrap_or(&temp))?;
         let mut models = Vec::new();
         for provider in config.providers.values() {
-            for model in provider.models.values() {
+            // Image models are no session's model (RFC 0047).
+            for model in provider
+                .models
+                .values()
+                .filter(|m| m.kind == config::ModelKind::Chat)
+            {
                 models.push(model_info(&config, provider, model, &self.load.env));
             }
         }
@@ -691,6 +700,18 @@ impl Conn {
                     Some(info) => shared.set_skills(&handle, &info.path, names).await,
                     None => Err(session::gone()),
                 },
+                Err(e) => Err(e),
+            },
+            Request::GenerateImage {
+                session,
+                path,
+                prompt,
+            } => match shared.running(&session, None).await {
+                Ok(handle) => handle
+                    .generate_image(path, prompt)
+                    .await
+                    .map(|()| Payload::Done)
+                    .map_err(ErrorReply::failed),
                 Err(e) => Err(e),
             },
             Request::Cancel { session } => match shared.find(&session) {

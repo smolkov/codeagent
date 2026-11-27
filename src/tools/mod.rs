@@ -10,6 +10,7 @@ mod clean;
 mod delete_file;
 mod edit_file;
 pub mod fetch_url;
+pub mod generate_image;
 mod html;
 pub mod jobs;
 mod list_files;
@@ -43,7 +44,7 @@ use crate::permissions::{Checker, Decision, Proposal, SessionRules, Workspace};
 use crate::provider::ToolSpec;
 
 pub use ask_user::{AskOption, AskQuestion, UserAnswer};
-pub use output::{FULL_BYTES, ToolOutput, cut_for_model, group};
+pub use output::{FULL_BYTES, ImagesMade, ToolOutput, cut_for_model, group};
 pub use question::{Details, PathDetails, Text};
 
 /// The name the TUI shows for a tool call: the short label of a built-in
@@ -70,6 +71,8 @@ pub struct Env {
     pub lsp: Option<Arc<lsp::LspEnv>>,
     /// The session's background commands (RFC 0046).
     pub jobs: Arc<jobs::Jobs>,
+    /// The image model; `None` without `generate_image` (RFC 0047).
+    pub images: Option<Arc<generate_image::ImageEnv>>,
 }
 
 impl Env {
@@ -120,6 +123,7 @@ enum Op {
     Move(move_file::Op),
     Delete(delete_file::Op),
     Fetch(fetch_url::Op),
+    Image(generate_image::Op),
 }
 
 impl PreparedCall {
@@ -165,6 +169,7 @@ impl PreparedCall {
             Op::Move(op) => blocking(move || op.run()).await,
             Op::Delete(op) => blocking(move || op.run()).await,
             Op::Fetch(op) => op.run(env, cancel).await,
+            Op::Image(op) => op.run(env, cancel).await,
         }
     }
 
@@ -243,6 +248,7 @@ impl PreparedCall {
             Op::Move(op) => op.recheck(env),
             Op::Delete(op) => op.recheck(env),
             Op::Fetch(op) => op.recheck(env),
+            Op::Image(op) => op.recheck(env),
             Op::Lsp(op) => match &op.path {
                 Some(path) => checker.check_path(Tool::Lsp, path).action,
                 None => {
@@ -274,6 +280,7 @@ pub fn prepare(env: &Env, name: &str, arguments: &Value) -> Prepared {
         Tool::MoveFile => move_file::prepare(env, args(tool, arguments)),
         Tool::DeleteFile => delete_file::prepare(env, args(tool, arguments)),
         Tool::FetchUrl => fetch_url::prepare(env, args(tool, arguments)),
+        Tool::GenerateImage => generate_image::prepare(env, args(tool, arguments)),
     };
     match result {
         Ok(call) if call.decision.action == Action::Deny => Prepared::Denied(ToolOutput::error(

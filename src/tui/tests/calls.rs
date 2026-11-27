@@ -576,3 +576,84 @@ fn diff_shows_the_changes_of_the_last_turn() {
 pub(super) fn details_top(app: &App) -> usize {
     app.details.as_ref().unwrap().top
 }
+
+// Images from `generate_image` (RFC 0047).
+
+fn image_made() -> Vec<SessionEvent> {
+    let mut running = call("i1", "generate_image", CallState::Running);
+    running.summary = Some("assets/send.png with openai/image".into());
+    running.details = Some(Box::new(Details::GenerateImage {
+        paths: vec![PathDetails {
+            written: "assets/send.png".to_owned(),
+            resolved: "assets/send.png".to_owned(),
+            area: "workspace".to_owned(),
+        }],
+        prompt: Text {
+            text: "flat icon of a paper plane".into(),
+            cut: false,
+        },
+        model: "openai/image".into(),
+        size: "1024x1024".into(),
+        count: 1,
+        background: None,
+        format: "PNG".into(),
+        references: Vec::new(),
+        mask: None,
+        replaces: false,
+    }));
+    vec![
+        SessionEvent::ToolCall(running.clone()),
+        SessionEvent::ToolCall(done(
+            running,
+            "created assets/send.png (PNG 1024×1024, 1.3 MB) with openai/image",
+        )),
+    ]
+}
+
+#[test]
+fn a_made_image_shows_its_type_and_o_opens_it() {
+    let mut app = previewing(image_made());
+    let text = screen(&mut app, 80, 24);
+    assert!(
+        text.contains("image assets/send.png with openai/image"),
+        "{text}"
+    );
+    assert!(text.contains("PNG 1024×1024, 1.3 MB"), "{text}");
+    app.update(key(KeyCode::Tab));
+    app.update(ch('o'));
+    let shown = screen(&mut app, 80, 24);
+    assert!(shown.contains("flat icon of a paper plane"), "{shown}");
+    assert!(shown.contains("o open"), "{shown}");
+    let effects = app.update(ch('o'));
+    let opened: Vec<&std::path::PathBuf> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::OpenFile(path) => Some(path),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(opened, [&app.session.path.join("assets/send.png")]);
+}
+
+#[test]
+fn image_gen_takes_the_path_first_and_the_rest_as_the_prompt() {
+    let mut app = previewing(Vec::new());
+    let effects = command(&mut app, "/image-gen assets/hero.png a red  paper plane");
+    let made: Vec<(String, String)> = requests(&effects)
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::GenerateImage { path, prompt, .. } => Some((path, prompt)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        made,
+        [(
+            "assets/hero.png".to_owned(),
+            "a red  paper plane".to_owned()
+        )]
+    );
+    let effects = command(&mut app, "/image-gen hero.png");
+    assert!(requests(&effects).is_empty());
+    assert!(notices(&app).contains(&"usage: /image-gen PATH PROMPT".to_owned()));
+}

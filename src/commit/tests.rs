@@ -354,6 +354,7 @@ fn model() -> Model {
         max_output_tokens: None,
         temperature: None,
         images: true,
+        kind: crate::config::ModelKind::Chat,
     }
 }
 

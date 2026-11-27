@@ -780,4 +780,33 @@ mod tests {
             json!({"type": "text", "text": "[image omitted: this model does not read images]"})
         );
     }
+
+    /// A made image after the results of `generate_image` (RFC 0047).
+    #[test]
+    fn an_image_after_tool_results() {
+        let image = crate::image::Image::from_bytes(crate::image::fixtures::png(2, 2)).unwrap();
+        let request = Request {
+            model: "m".into(),
+            system: String::new(),
+            messages: vec![Message {
+                role: Role::User,
+                content: vec![
+                    Block::ToolResult {
+                        call_id: "c1".into(),
+                        content: "created a.png".into(),
+                        is_error: false,
+                    },
+                    Block::Image(image.clone()),
+                ],
+            }],
+            tools: Vec::new(),
+            max_output_tokens: None,
+            temperature: None,
+            images: true,
+        };
+        let body = encode(&request, false);
+        let content = &body["messages"][0]["content"];
+        assert_eq!(content[0]["type"], "tool_result");
+        assert_eq!(content[1]["type"], "image");
+    }
 }

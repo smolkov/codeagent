@@ -28,10 +28,13 @@ pub struct Use {
     pub output_tokens: u64,
     /// The part of the input read from the prompt cache.
     pub cache_read_tokens: u64,
+    /// Images an image model made (RFC 0047).
+    pub images: u64,
 }
 
 impl Use {
     fn add(&mut self, other: &Use) {
+        self.images = self.images.saturating_add(other.images);
         self.requests = self.requests.saturating_add(other.requests);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
@@ -180,9 +183,28 @@ impl Summary {
                     .tokens
                     .cache_read_tokens
                     .saturating_sub(before.tokens.cache_read_tokens),
+                images: 0,
             };
             if !used.is_empty() {
                 slot.models.entry(user).or_default().add(&used);
+            }
+            // An image model's work is its own model's (RFC 0047).
+            if let SessionEvent::ImagesMade {
+                model: image_model,
+                images,
+                input_tokens,
+                output_tokens,
+            } = event
+            {
+                slot.models
+                    .entry(image_model.clone())
+                    .or_default()
+                    .add(&Use {
+                        images: *images,
+                        input_tokens: *input_tokens,
+                        output_tokens: *output_tokens,
+                        ..Use::default()
+                    });
             }
             let worked = after.working_ms.saturating_sub(before.working_ms);
             if let (Some(at), true) = (at, worked > 0) {
@@ -293,6 +315,7 @@ pub fn combine(parts: &[Part<'_>], request: &Request<'_>) -> GlobalStats {
                 entry.requests += model.requests;
                 entry.input_tokens += model.input_tokens;
                 entry.output_tokens += model.output_tokens;
+                entry.images += model.images;
             }
             if let Some(day) = day {
                 let tokens = slot.tokens();
@@ -442,6 +465,46 @@ mod tests {
 
     fn model<'a>(stats: &'a GlobalStats, name: &str) -> &'a ModelTotals {
         stats.models.iter().find(|m| m.model == name).unwrap()
+    }
+
+    /// Images count for the image model, apart from the chat model's
+    /// requests (RFC 0047).
+    #[test]
+    fn images_are_counted_for_the_image_model() {
+        let made = SessionEvent::ImagesMade {
+            model: "img/draw".into(),
+            images: 2,
+            input_tokens: 10,
+            output_tokens: 300,
+        };
+        let log = [
+            (Some(TODAY + HOUR), usage(100, 10, "a/one")),
+            (Some(TODAY + HOUR), made),
+            (Some(TODAY + HOUR), usage(50, 5, "a/one")),
+        ];
+        let stats = global(
+            &[(&summary("a/one", &log), false)],
+            Range::Week,
+            0,
+            TODAY + HOUR,
+        );
+        let image = model(&stats, "img/draw");
+        assert_eq!(
+            (image.images, image.requests, image.output_tokens),
+            (2, 0, 300)
+        );
+        let chat = model(&stats, "a/one");
+        assert_eq!((chat.images, chat.requests, chat.input_tokens), (0, 2, 150));
+        assert_eq!(stats.totals.requests, 2);
+        assert_eq!(stats.totals.tokens.output_tokens, 315);
+        // The session's own statistics.
+        let mut session = Stats::default();
+        for (at, event) in &log {
+            session.count(event, *at);
+        }
+        assert_eq!(session.requests, 2);
+        assert_eq!(session.context_tokens, 55);
+        assert_eq!(session.images["img/draw"].images, 2);
     }
 
     #[test]

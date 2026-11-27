@@ -57,10 +57,12 @@ pub enum Tool {
     DeleteFile,
     /// Reading a web page (RFC 0046).
     FetchUrl,
+    /// Making an image with the image model (RFC 0047).
+    GenerateImage,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 11] = [
         Tool::ReadFile,
         Tool::ListFiles,
         Tool::SearchFiles,
@@ -71,6 +73,7 @@ impl Tool {
         Tool::MoveFile,
         Tool::DeleteFile,
         Tool::FetchUrl,
+        Tool::GenerateImage,
     ];
 
     pub fn name(self) -> &'static str {
@@ -85,6 +88,7 @@ impl Tool {
             Tool::MoveFile => "move_file",
             Tool::DeleteFile => "delete_file",
             Tool::FetchUrl => "fetch_url",
+            Tool::GenerateImage => "generate_image",
         }
     }
 
@@ -102,6 +106,7 @@ impl Tool {
             Tool::MoveFile => "move",
             Tool::DeleteFile => "delete",
             Tool::FetchUrl => "fetch",
+            Tool::GenerateImage => "image",
         }
     }
 
@@ -118,7 +123,9 @@ impl Tool {
             | Tool::RunCommand
             | Tool::MoveFile
             | Tool::DeleteFile
-            | Tool::FetchUrl => Action::Ask,
+            | Tool::FetchUrl
+            // Each image costs money (RFC 0047).
+            | Tool::GenerateImage => Action::Ask,
         }
     }
 
@@ -131,7 +138,11 @@ impl Tool {
     pub fn writes(self) -> bool {
         matches!(
             self,
-            Tool::EditFile | Tool::WriteFile | Tool::MoveFile | Tool::DeleteFile
+            Tool::EditFile
+                | Tool::WriteFile
+                | Tool::MoveFile
+                | Tool::DeleteFile
+                | Tool::GenerateImage
         )
     }
 }
@@ -651,7 +662,12 @@ pub fn builtin_rules_except(extra: Vec<Pattern>, lifted: &[String]) -> Vec<Rule>
     };
     rules.push(Rule {
         action: Action::Deny,
-        tools: tools_named("edit").unwrap_or_default(),
+        // `generate_image` is in no group but writes files too (RFC 0047).
+        tools: tools_named("edit")
+            .unwrap_or_default()
+            .into_iter()
+            .chain([Tool::GenerateImage])
+            .collect(),
         label: "edit".to_owned(),
         patterns: parse_path(&[".git", ".git/**", "**/.git/**"]),
         except: extra,
@@ -744,7 +760,7 @@ pub(crate) fn parse_for_test(text: &str, home: Option<&Path>) -> Permissions {
     perms
 }
 
-fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 10] {
+fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 11] {
     [
         (Tool::ReadFile, &file.read_file),
         (Tool::ListFiles, &file.list_files),
@@ -756,6 +772,7 @@ fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 10] {
         (Tool::MoveFile, &file.move_file),
         (Tool::DeleteFile, &file.delete_file),
         (Tool::FetchUrl, &file.fetch_url),
+        (Tool::GenerateImage, &file.generate_image),
     ]
 }
 
@@ -1012,7 +1029,8 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "read", "ls", "search", "edit", "write", "run", "lsp", "move", "delete", "fetch"
+                "read", "ls", "search", "edit", "write", "run", "lsp", "move", "delete", "fetch",
+                "image"
             ]
         );
         let mut unique = labels.clone();

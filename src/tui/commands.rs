@@ -113,6 +113,13 @@ pub const COMMANDS: &[Command] = &[
         command("image", "Add an image file to the message (or Ctrl-V)"),
         "PATH",
     ),
+    required(
+        command(
+            "image-gen",
+            "Make an image with the image model, without the chat model",
+        ),
+        "PATH PROMPT",
+    ),
     Command {
         alias: Some("quit"),
         ..command("detach", "Leave; the session keeps running")
@@ -235,7 +242,15 @@ mod tests {
         // `model` starts with it; the others only contain it.
         assert_eq!(
             names("m"),
-            ["model", "permissions", "rename", "theme", "commit", "image"]
+            [
+                "model",
+                "permissions",
+                "rename",
+                "theme",
+                "commit",
+                "image",
+                "image-gen"
+            ]
         );
         // Each group keeps the table order.
         assert_eq!(
@@ -252,6 +267,7 @@ mod tests {
                 "theme",
                 "kill",
                 "image",
+                "image-gen",
                 "detach"
             ]
         );

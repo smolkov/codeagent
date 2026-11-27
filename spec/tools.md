@@ -15,6 +15,7 @@ JSON arguments; `codeagent` checks the permission (see [`config.md`](config.md),
 | [`move_file`](tools-files.md#move_file) | Move or rename a file, link or directory. | `ask` |
 | [`delete_file`](tools-files.md#delete_file) | Delete a file, link or directory. | `ask` |
 | [`fetch_url`](tools-web.md#fetch_url) | Read a web page or a raw file as text. | `ask`; left out without network |
+| [`generate_image`](tools-images.md#generate_image) | Make images from a prompt with the image model, or edit reference images, and save them. | `ask`; only offered with `[tools] image_model` |
 | [`run_command`](tools-run.md#run_command) | Run a shell command in the workspace, or start one in the background. | `ask` |
 | [`command_output`](tools-run.md#command_output) | Read or stop a background command. | not checked |
 | [`lsp`](tools-lsp.md#lsp) | Ask a language server: definitions, references, types, callers, symbols, errors. | `allow`; starting a server asks; only offered when a server is configured or found |
@@ -32,6 +33,7 @@ The tools are specified in parts:
 | [`tools-run.md`](tools-run.md) | `run_command`, background commands, `command_output` |
 | [`tools-lsp.md`](tools-lsp.md) | `lsp` |
 | [`tools-web.md`](tools-web.md) | `fetch_url` |
+| [`tools-images.md`](tools-images.md) | `generate_image`, `/image-gen` |
 | [`tools-model.md`](tools-model.md) | `ask_user`, `todo`, `report` |
 
 ## Common rules
@@ -111,6 +113,7 @@ checks, and which rule `a` ("always") proposes in the TUI prompt.
 | `move_file` | `from` and `to`; below a directory, each entry and where it lands; the moved paths also with the `read_file` rules | — | `move_file(FROM)` with `move_file(TO)` (a directory as `DIR/**`), then `move_file(DIR/**)` for the directory both lie in, `edit(DIR/**)`, wider |
 | `delete_file` | `path`; below a directory, each entry; all also with the `read_file` rules | — | `delete_file(PATH)`, `delete_file(DIR/**)`, `edit(DIR/**)` |
 | `fetch_url` | the host of the URL; a local or private address needs a rule naming the host | each redirect target on another host; every address the host resolves to | `fetch_url(HOST)` |
+| `generate_image` | each file it writes; reference images and the mask with the `read_file` rules | — | `generate_image(PATH)`, `generate_image(DIR/**)`, wider; never `edit(…)` |
 | `run_command` | each part of the command; redirection targets as `write_file` / `read_file` | — | each part not yet allowed, with all its words; then fewer words, down to the first word, e.g. `run_command(cargo test parse)`, `run_command(cargo test)`, `run_command(cargo)` |
 | `lsp` | `path` (the workspace for `workspace_symbols` without one) | each location in the result, with the `read_file` rules | `lsp(PATH)`, `lsp(DIR/**)` |
 

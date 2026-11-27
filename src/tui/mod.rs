@@ -471,6 +471,24 @@ async fn event_loop(
                         let _ = reports.send(Report::Input(Input::CopyFailed(e)));
                     }
                 }
+                Effect::OpenFile(file) => {
+                    let path = options.env.var_os("PATH").map(ToOwned::to_owned);
+                    let opener = clipboard::opener(
+                        app.settings.tui.clipboard,
+                        options.env.getenv(),
+                        |name| clipboard::on_path(name, path.as_deref()),
+                    );
+                    let reports = reports.clone();
+                    tokio::spawn(async move {
+                        let result = match opener {
+                            Ok(program) => clipboard::open(program, path.as_deref(), &file).await,
+                            Err(e) => Err(e),
+                        };
+                        if let Err(e) = result {
+                            let _ = reports.send(Report::Input(Input::OpenFailed(e)));
+                        }
+                    });
+                }
                 Effect::ReadClipboard => {
                     let path = options.env.var_os("PATH").map(ToOwned::to_owned);
                     let reader = clipboard::reader(

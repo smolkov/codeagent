@@ -111,6 +111,24 @@ pub enum Details {
         entries: usize,
         listed: Vec<String>,
     },
+    /// Making an image (RFC 0047): what it costs is the reason to ask.
+    GenerateImage {
+        /// The files to write, in order.
+        paths: Vec<PathDetails>,
+        prompt: Text,
+        /// `provider/model`.
+        model: String,
+        size: String,
+        count: u32,
+        background: Option<String>,
+        /// `PNG`, `JPEG` or `WebP`.
+        format: String,
+        /// Reference images, sent to the image provider.
+        references: Vec<PathDetails>,
+        mask: Option<PathDetails>,
+        /// An existing file is replaced (`overwrite`).
+        replaces: bool,
+    },
     /// Reading a web page (RFC 0046).
     FetchUrl {
         /// The whole URL, in ASCII.

@@ -348,7 +348,8 @@ also queued messages; the values stay in the server's memory only.
   file of a newer format than the running `codeagent` reads is refused and left
   untouched.
 - **Statistics:** the session counts every event as it publishes it, for
-  `session_status` (see [`architecture.md`](architecture.md), "Protocol"). On
+  `session_status` (see [`architecture.md`](architecture.md), "Protocol").
+  Images made by an image model are counted per model (`images`, RFC 0047). On
   resume, and for a saved session, which is not resumed for it, the log is
   counted again: it is the truth, and the counts are not saved. A line without
   `at` (an older `codeagent`) has an unknown time; the format stays `1`. Events that
@@ -364,7 +365,9 @@ also queued messages; the values stay in the server's memory only.
     requests go to the model in effect: the `from` of the first
     `model_changed`, or the model of `session.json` when the log never
     changes it; each `model_changed` sets it for the events after it. Before
-    a first `model_changed` without `from`, the model is `unknown`.
+    a first `model_changed` without `from`, the model is `unknown`. An
+    `images_made` event (RFC 0047) counts its images and tokens for the image
+    model it names, not as a request.
   - **Per day:** an event's day is its `at` in the client's time zone, which
     the request gives as an offset from UTC. A range is the last 7 or 30 days,
     today included, or all time. Events without `at` count only in all time,

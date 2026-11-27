@@ -224,6 +224,17 @@ fn result_summary(tool: &str, state: CallState, text: &str) -> String {
             }
         }
         ("lsp", CallState::Done) => lsp_result(&lines),
+        // `PNG 1024×1024, 1.3 MB`, or `2 images` (RFC 0047).
+        ("generate_image", CallState::Done) => match lines.as_slice() {
+            [one] => one
+                .split_once(" (")
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .map_or_else(|| (*one).to_owned(), |(inside, _)| inside.to_owned()),
+            more => match more.iter().filter(|l| !l.contains(" made ")).count() {
+                1 => "1 image".to_owned(),
+                n => format!("{n} images"),
+            },
+        },
         // `saved: 1 finding` gives `1 finding`.
         ("report", CallState::Done) => {
             let first = lines.first().copied().unwrap_or_default();

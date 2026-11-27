@@ -191,6 +191,8 @@ pub enum Input {
     SwitchFailed(String),
     /// Copied text did not reach the clipboard: why.
     CopyFailed(String),
+    /// A file could not be opened with the system viewer: why.
+    OpenFailed(String),
     /// What `Ctrl-V` found in the clipboard, or why it could not look.
     Clipboard(Result<Clip, String>),
     /// The bytes of an image file (`/image PATH`, a dropped file), or why
@@ -221,6 +223,8 @@ pub enum Effect {
     Copy(String),
     /// Read the clipboard for `Ctrl-V`.
     ReadClipboard,
+    /// Open a file with the system viewer (`o` on a made image, RFC 0047).
+    OpenFile(PathBuf),
     /// Read an image file: `path` as typed or pasted, relative to `base`;
     /// `text` is pasted instead when it is not an image.
     ReadImage {
@@ -878,6 +882,10 @@ impl App {
                 self.flash(format!("cannot copy: {message}"));
                 vec![Effect::Redraw]
             }
+            Input::OpenFailed(message) => {
+                self.flash(format!("cannot open: {message}"));
+                vec![Effect::Redraw]
+            }
             Input::SwitchFailed(message) => {
                 self.switching = None;
                 self.conversation.error(message);
@@ -1155,6 +1163,8 @@ impl App {
                 self.usage.get_or_insert_default().count(&event);
                 self.requests += 1;
             }
+            // Counted by the server's statistics (RFC 0047).
+            SessionEvent::ImagesMade { .. } => {}
             SessionEvent::Error { message } => conversation.error(message),
             SessionEvent::Retry {
                 attempt,
@@ -2709,6 +2719,22 @@ impl App {
             ("image", "") => {
                 self.conversation.notice("usage: /image PATH");
                 return Vec::new();
+            }
+            // `/image-gen PATH PROMPT…` (RFC 0047): the path first, so that
+            // the prompt is the rest of the line.
+            ("image-gen", argument) => {
+                let (path, prompt) = argument
+                    .split_once(char::is_whitespace)
+                    .map_or((argument, ""), |(p, rest)| (p, rest.trim()));
+                if path.is_empty() || prompt.is_empty() {
+                    self.conversation.notice("usage: /image-gen PATH PROMPT");
+                    return Vec::new();
+                }
+                vec![Effect::Request(Request::GenerateImage {
+                    session,
+                    path: path.to_owned(),
+                    prompt: prompt.to_owned(),
+                })]
             }
             ("image", path) => vec![Effect::ReadImage {
                 path: path.to_owned(),

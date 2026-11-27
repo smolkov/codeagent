@@ -29,9 +29,17 @@ pub struct UserFile {
     pub secrets: Option<SecretsFile>,
     pub run_command: Option<RunCommandFile>,
     pub sandbox: Option<SandboxFile>,
+    pub tools: Option<ToolsFile>,
 }
 
 /// `[run_command]` (RFC 0035).
+/// `[tools]` of the user file (RFC 0047).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsFile {
+    pub image_model: Option<Spanned<String>>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunCommandFile {
@@ -94,6 +102,7 @@ pub struct ProjectFile {
     pub session: Option<Spanned<toml::Value>>,
     pub run_command: Option<Spanned<toml::Value>>,
     pub sandbox: Option<Spanned<toml::Value>>,
+    pub tools: Option<Spanned<toml::Value>>,
     /// Only `patterns` and `values_env`; checked by hand.
     pub secrets: Option<SecretsFile>,
 }
@@ -131,6 +140,15 @@ pub struct ModelFile {
     pub temperature: Option<Spanned<f64>>,
     /// Whether the model reads images (RFC 0034).
     pub images: Option<bool>,
+    /// `chat` (default) or `image` (RFC 0047).
+    pub kind: Option<Spanned<String>>,
+}
+
+impl ModelFile {
+    /// Whether `kind = "image"`; an invalid kind is reported elsewhere.
+    pub fn is_image(&self) -> bool {
+        self.kind.as_ref().is_some_and(|k| k.get_ref() == "image")
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -146,6 +164,7 @@ pub struct PermissionsFile {
     pub move_file: Option<Spanned<Action>>,
     pub delete_file: Option<Spanned<Action>>,
     pub fetch_url: Option<Spanned<Action>>,
+    pub generate_image: Option<Spanned<Action>>,
     /// `allow` or `deny`: whether the model may ask the user questions.
     pub ask_user: Option<Spanned<Action>>,
     /// `allow` or `deny`: whether the model may keep a task list.

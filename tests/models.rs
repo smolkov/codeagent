@@ -107,13 +107,13 @@ fn json() {
         serde_json::json!([
             {
                 "model": "anthropic/sonnet", "provider": "anthropic", "name": "sonnet",
-                "id": "claude-sonnet-5-5", "context_window": 200000,
+                "id": "claude-sonnet-5-5", "kind": "chat", "context_window": 200000,
                 "max_output_tokens": 64000, "default": true, "default_from": "user",
                 "key": "missing"
             },
             {
                 "model": "local/qwen", "provider": "local", "name": "qwen",
-                "id": "qwen3-coder:30b", "context_window": 32768,
+                "id": "qwen3-coder:30b", "kind": "chat", "context_window": 32768,
                 "max_output_tokens": null, "default": false, "default_from": null,
                 "key": "none"
             }
@@ -251,4 +251,25 @@ fn config_option() {
 
 fn path(p: &Path) -> &str {
     p.to_str().unwrap()
+}
+
+/// An image model is listed with its kind and no context (RFC 0047).
+#[test]
+fn image_models_are_listed_with_their_kind() {
+    let config = format!(
+        "{CONFIG}\n[providers.local.models.draw]\nid = \"flux\"\nkind = \"image\"\n\
+         [tools]\nimage_model = \"local/draw\"\n"
+    );
+    let env = Env::new("image-kind", Some(&config));
+    let out = env.run(&["models"], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        stdout(&out).ends_with("local/draw        flux                  -  image\n"),
+        "{}",
+        stdout(&out)
+    );
+    let out = env.run(&["models", "--json"], &[]);
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value[2]["kind"], "image");
+    assert_eq!(value[2]["context_window"], serde_json::Value::Null);
 }

@@ -658,20 +658,23 @@ order: `PROVIDER/MODEL`, model id, context window (rounded down, `32k`,
 `1M`), and the marks `default` for `default_model` (`default (CODEAGENT_MODEL)` or
 `default (project)` when one of those sets it) and `no key` for a
 provider whose `api_key_env` variable is not set. `api_key_cmd` is not run,
-so such providers are never marked. Fails with `2` if the configuration is
-invalid.
+so such providers are never marked. An image model (`kind = "image"`,
+RFC 0047) has `-` for its context and the mark `image`. Fails with `2` if
+the configuration is invalid.
 
 ```
 anthropic/sonnet  claude-sonnet-5-5  200k  default, no key
 local/qwen        qwen3-coder:30b     32k
+local/draw        flux                  -  image
 ```
 
 `--json` prints an array of objects with `model`, `provider`, `name`, `id`,
-`context_window`, `max_output_tokens` (or `null`), `default`, `default_from`
+`kind` (`chat` or `image`), `context_window` (`null` for an image model),
+`max_output_tokens` (or `null`), `default`, `default_from`
 (`user`, `project` or `env` for the default model, `null` for the others) and
 `key` (`config`, `env`, `missing`, `command` or `none`). **(assumption)**
 
-`--set-default MODEL` saves `MODEL` (also the short form) as `default_model`
+`--set-default MODEL` saves `MODEL` (also the short form; a chat model) as `default_model`
 in the user file, as `config.md`, "Writing the user file", says, and prints
 `default model: local/qwen (saved in ~/.config/codeagent/config.toml)`. When
 `CODEAGENT_MODEL` or the project file of the current directory still sets another

@@ -32,6 +32,7 @@
   - [Commands](tools-run.md)
   - [Language servers](tools-lsp.md)
   - [Web](tools-web.md)
+  - [Images](tools-images.md)
   - [Questions, tasks and reports](tools-model.md)
 - [Skills](skills.md)
 - [Context]()

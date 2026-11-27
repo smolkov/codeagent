@@ -332,6 +332,14 @@ fn model(status: &SessionStatus, options: &Options<'_>) -> Section {
             rows.push(row("context", tokens(stats.context_tokens)));
         }
     }
+    // Images of the image model (RFC 0047).
+    for (model, counts) in &stats.images {
+        let images = match counts.images {
+            1 => "1 image".to_owned(),
+            n => format!("{n} images"),
+        };
+        rows.push(row("images", format!("{images}  {model}")));
+    }
     if stats.model_changes > 0 {
         let mut value = stats.model_changes.to_string();
         if let Some(first) = &stats.first_model {

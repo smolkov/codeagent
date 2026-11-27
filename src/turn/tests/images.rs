@@ -115,3 +115,86 @@ async fn a_rejection_without_images_gets_no_hint() {
             .contains(&"images are sent as they are; secrets in them are not hidden".into())
     );
 }
+
+// Images from `generate_image` back to the model (RFC 0047).
+
+/// A fixture with a fake image model that makes one PNG, and a model
+/// that reads images or not.
+fn with_image_model(reads_images: bool) -> Fixture {
+    use crate::provider::images::{Generated, ImageAnswer, ImageProvider, fake::FakeImages};
+    let mut f = Fixture::new(vec![
+        calls(&[(
+            "c1",
+            "generate_image",
+            json!({"prompt": "a plane", "path": "plane.png"}),
+        )]),
+        say("done"),
+    ]);
+    let fake: Arc<dyn ImageProvider> = Arc::new(FakeImages::new(vec![Ok(ImageAnswer {
+        images: vec![Generated::check(fixtures::png(64, 64)).unwrap()],
+        input_tokens: 5,
+        output_tokens: 100,
+    })]));
+    f.agent.env.images = Some(Arc::new(crate::tools::generate_image::ImageEnv {
+        provider: fake,
+        model: "img/draw".into(),
+        api: crate::config::Api::OpenAiCompatible,
+    }));
+    let (provider, mut model, name) = f.agent.model.get_named();
+    model.images = reads_images;
+    f.agent.model.set(provider, model, name);
+    f
+}
+
+#[tokio::test]
+async fn a_made_image_goes_back_to_a_model_that_reads_images() {
+    let mut f = with_image_model(true);
+    let asker = TestAsker::answers(vec![Answer::Allow]);
+    let (end, events) = f.turn("draw a plane", &asker).await;
+    assert_eq!(end.reason, EndReason::Done);
+    assert!(f.root.join("plane.png").is_file());
+    // The tool is offered, and the next request has the image after the
+    // result.
+    let requests = f.requests();
+    assert!(requests[0].tools.iter().any(|t| t.name == "generate_image"));
+    let last = requests[1].messages.last().unwrap().clone();
+    assert!(
+        matches!(last.content[0], Block::ToolResult { .. }),
+        "{last:?}"
+    );
+    assert!(
+        matches!(&last.content[1], Block::Text { text } if text.starts_with("The image generate_image made")),
+        "{last:?}"
+    );
+    assert!(
+        matches!(&last.content[2], Block::Image(i) if i.width == 64),
+        "{last:?}"
+    );
+    // What was made is counted, apart from the chat model's usage.
+    assert!(events.iter().any(|e| matches!(
+        e,
+        SessionEvent::ImagesMade { model, images: 1, output_tokens: 100, .. } if model == "img/draw"
+    )));
+}
+
+#[tokio::test]
+async fn a_model_without_images_gets_the_text_only() {
+    let mut f = with_image_model(false);
+    let asker = TestAsker::answers(vec![Answer::Allow]);
+    let (end, _) = f.turn("draw a plane", &asker).await;
+    assert_eq!(end.reason, EndReason::Done);
+    let last = f.requests()[1].messages.last().unwrap().clone();
+    assert_eq!(last.content.len(), 1, "{last:?}");
+}
+
+#[tokio::test]
+async fn without_an_image_model_the_tool_is_not_offered() {
+    let mut f = Fixture::new(vec![say("hi")]);
+    f.turn("hello", &no_questions()).await;
+    assert!(
+        !f.requests()[0]
+            .tools
+            .iter()
+            .any(|t| t.name == "generate_image")
+    );
+}

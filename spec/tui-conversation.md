@@ -18,7 +18,8 @@ What the conversation shows, and how its text is copied and opened. Part of the 
 The tools are shown by short names: `read` (`read_file`), `ls`
 (`list_files`), `search` (`search_files`), `edit` (`edit_file`), `write`
 (`write_file`), `run` (`run_command`), `move` (`move_file`), `delete`
-(`delete_file`), `fetch` (`fetch_url`); other tools by their own name. The
+(`delete_file`), `fetch` (`fetch_url`), `image` (`generate_image`, see
+[`tools-images.md`](tools-images.md), "Display"); other tools by their own name. The
 short name is on the summary line, in the prompt bar of a permission
 question and in the title of the details view. Where the user reads or
 types a name the configuration uses, the real name stays: the rule text of
@@ -328,7 +329,9 @@ view over the whole screen:
   its tool and file; the title counts the files. Without any, a notice says
   `the last turn changed no file`.
 - Keys: `Up` / `Down` (also `k` / `j`), `PgUp` / `PgDn` (also `Space`),
-  `Home` / `End` scroll; `/` types a search, `Enter` finds it (in any case)
+  `Home` / `End` scroll; `o` opens a made image with the system viewer
+  (`generate_image`, only locally, see [`tools-images.md`](tools-images.md),
+  "Display"); `/` types a search, `Enter` finds it (in any case)
   and `Esc` drops it; `n` / `N` find the next / previous match, round the end;
   the line found is marked, and `not found: …` says when there is none. `y`
   copies all of it, `w` turns wrapping off and on (without it, `Left` /

@@ -63,8 +63,23 @@ impl Http {
         headers: &[(&'static str, String)],
         body: Vec<u8>,
     ) -> Result<reqwest::Response, PostError> {
+        self.post_typed(url, headers, "application/json", body)
+            .await
+    }
+
+    /// [`Self::post`] with another content type (a multipart body,
+    /// RFC 0047).
+    pub async fn post_typed(
+        &self,
+        url: &str,
+        headers: &[(&'static str, String)],
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Result<reqwest::Response, PostError> {
         let mut map = HeaderMap::new();
-        map.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let content_type = HeaderValue::from_str(content_type)
+            .map_err(|_| ProviderError::new(ErrorKind::InvalidRequest, "invalid content type"))?;
+        map.insert(CONTENT_TYPE, content_type);
         for (name, value) in headers {
             let invalid =
                 || ProviderError::new(ErrorKind::InvalidRequest, format!("invalid header {name}"));
@@ -107,6 +122,45 @@ impl Http {
             retry_after,
             body,
         }))
+    }
+
+    /// The whole body of a 2xx answer, at most `limit` bytes; a longer one
+    /// is an error (RFC 0047).
+    pub async fn body(
+        &self,
+        response: &mut reqwest::Response,
+        limit: usize,
+    ) -> Result<Vec<u8>, ProviderError> {
+        let mut body = Vec::new();
+        while let Some(chunk) = self.chunk(response).await? {
+            if body.len().saturating_add(chunk.len()) > limit {
+                return Err(ProviderError::protocol(format!(
+                    "the answer is larger than {} MB",
+                    limit >> 20
+                )));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
+
+    /// Fetches `url` without a key and without following a redirect: the
+    /// file of an image the provider made (RFC 0047). At most `limit`
+    /// bytes.
+    pub async fn get(&self, url: &str, limit: usize) -> Result<Vec<u8>, ProviderError> {
+        let send = self.client.get(url).send();
+        let mut response = tokio::time::timeout(self.timeout, send)
+            .await
+            .map_err(|_| self.timed_out("waiting for the image"))?
+            .map_err(|e| network(&e))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ProviderError::new(
+                status_kind(status.as_u16()),
+                format!("fetching the image: HTTP {}", status.as_u16()),
+            ));
+        }
+        self.body(&mut response, limit).await
     }
 
     /// Next chunk of the body; `None` at the end.

@@ -145,6 +145,60 @@ pub fn reader(
     }
 }
 
+/// The program that opens a file with the system viewer (RFC 0047):
+/// only in a local session, as `tui.clipboard = "auto"` decides; never
+/// with `off`.
+pub fn opener(
+    mode: Clipboard,
+    getenv: impl Fn(&str) -> Option<String>,
+    found: impl Fn(&str) -> bool,
+) -> Result<&'static str, String> {
+    if mode == Clipboard::Off {
+        return Err("tui.clipboard = \"off\" opens no files".to_owned());
+    }
+    if remote(&getenv) {
+        return Err("not over SSH: the viewer would open on the other machine".to_owned());
+    }
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if found(program) {
+        Ok(program)
+    } else {
+        Err(format!("{program} is not installed"))
+    }
+}
+
+/// Opens `file` with `program`, which returns at once; its output is
+/// dropped. The path is absolute, so it is never taken as an option.
+pub async fn open(
+    program: &str,
+    path: Option<&std::ffi::OsStr>,
+    file: &Path,
+) -> Result<(), String> {
+    if !file.is_absolute() {
+        return Err(format!("{}: not an absolute path", file.display()));
+    }
+    if !file.is_file() {
+        return Err(format!("{}: not found", file.display()));
+    }
+    let exe = which(program, path).ok_or_else(|| format!("{program}: not found"))?;
+    let run = tokio::process::Command::new(exe)
+        .arg(file)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match tokio::time::timeout(std::time::Duration::from_secs(10), run).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(format!("{program} failed ({status})")),
+        Ok(Err(e)) => Err(format!("{program}: {e}")),
+        Err(_) => Ok(()),
+    }
+}
+
 /// Where `name` is in `path`, as an absolute path.
 fn which(name: &str, path: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
     std::env::split_paths(path?)
@@ -361,6 +415,43 @@ mod tests {
         let plan = Plan::new(Clipboard::Auto, env(&ssh), all);
         assert_eq!(plan.command, None);
         assert!(plan.osc52);
+    }
+
+    /// `o` on a made image (RFC 0047): only in a local session.
+    #[test]
+    fn files_open_only_locally() {
+        let all = |_: &str| true;
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        assert_eq!(opener(Clipboard::Auto, env(&[]), all), Ok(program));
+        let ssh = [("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22")];
+        assert!(
+            opener(Clipboard::Auto, env(&ssh), all)
+                .unwrap_err()
+                .contains("SSH")
+        );
+        assert!(opener(Clipboard::Off, env(&[]), all).is_err());
+        let none = |_: &str| false;
+        assert!(
+            opener(Clipboard::Auto, env(&[]), none)
+                .unwrap_err()
+                .contains("not installed")
+        );
+    }
+
+    #[tokio::test]
+    async fn open_takes_only_an_absolute_existing_file() {
+        let e = open("xdg-open", None, Path::new("rel.png"))
+            .await
+            .unwrap_err();
+        assert!(e.contains("not an absolute path"), "{e}");
+        let e = open("xdg-open", None, Path::new("/nowhere/x.png"))
+            .await
+            .unwrap_err();
+        assert!(e.contains("not found"), "{e}");
     }
 
     #[test]

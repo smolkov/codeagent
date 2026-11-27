@@ -59,6 +59,12 @@ pub struct Report {
 
 /// Commands to a session.
 enum Msg {
+    /// `/image-gen` (RFC 0047).
+    GenerateImage {
+        path: String,
+        prompt: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     Jobs {
         reply: oneshot::Sender<Arc<crate::tools::jobs::Jobs>>,
     },
@@ -227,6 +233,18 @@ impl SessionHandle {
         rx.await.ok()
     }
 
+    /// Makes an image for the user (`/image-gen`, RFC 0047); returns when
+    /// it is written, or why not. The session goes on meanwhile.
+    pub async fn generate_image(&self, path: String, prompt: String) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::GenerateImage {
+            path,
+            prompt,
+            reply,
+        })?;
+        rx.await.unwrap_or_else(|_| Err(GONE.to_owned()))
+    }
+
     /// The session's background commands, to stop one for a client
     /// without holding the session up while it ends.
     pub async fn jobs(&self) -> Option<Arc<crate::tools::jobs::Jobs>> {
@@ -359,6 +377,9 @@ struct Actor {
     secrets: Option<Arc<crate::secrets::Redactor>>,
     /// The background commands; they end with the session (RFC 0046).
     jobs: Arc<crate::tools::jobs::Jobs>,
+    /// What `/image-gen` checks and writes with: the session's workspace
+    /// and rules as it started (RFC 0047).
+    tools_env: crate::tools::Env,
 }
 
 impl Actor {
@@ -377,6 +398,7 @@ impl Actor {
         // A turn a stopped server left open gets results for its calls.
         agent.repair();
         let jobs = agent.env().jobs.clone();
+        let tools_env = agent.env().clone();
         jobs.continue_after(crate::tools::jobs::last_started(&spec.log));
         // The skills of the log, with the text saved there.
         let skills = crate::events::active_skills(&spec.log);
@@ -415,6 +437,7 @@ impl Actor {
             sink,
             asker: Arc::new(SessionAsker { tx: ask_tx }),
             jobs,
+            tools_env,
         }
     }
 
@@ -541,6 +564,33 @@ impl Actor {
             }
             Msg::Jobs { reply } => {
                 let _ = reply.send(self.jobs.clone());
+            }
+            Msg::GenerateImage {
+                path,
+                prompt,
+                reply,
+            } => {
+                let env = self.tools_env.clone();
+                let sink = self.sink.clone();
+                tokio::spawn(async move {
+                    let output = crate::tools::generate_image::for_user(&env, &path, &prompt).await;
+                    if let Some(made) = &output.made {
+                        sink.emit(SessionEvent::ImagesMade {
+                            model: made.model.clone(),
+                            images: made.images,
+                            input_tokens: made.input_tokens,
+                            output_tokens: made.output_tokens,
+                        });
+                    }
+                    // Not for the model: a notice in the log only.
+                    let result = if output.is_error {
+                        Err(output.full)
+                    } else {
+                        sink.notice(output.full);
+                        Ok(())
+                    };
+                    let _ = reply.send(result);
+                });
             }
             Msg::Report { reply } => {
                 let mut clients: Vec<ClientInfo> = self

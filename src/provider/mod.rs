@@ -6,6 +6,7 @@ mod error;
 pub mod fake;
 mod gemini;
 mod http;
+pub mod images;
 mod openai;
 mod remote;
 mod sse;

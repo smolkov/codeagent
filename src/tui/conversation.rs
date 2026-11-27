@@ -835,11 +835,14 @@ impl Conversation {
         let summary = summary.lines().next().unwrap_or_default().to_owned();
         let rule = self.look.symbols.rule;
         let title = format!("{} {summary} {rule} {mark}", label(&call.name));
-        Some(super::details::Details::new(
-            title,
-            render.body(call),
-            cut_note(call),
-        ))
+        let mut details = super::details::Details::new(title, render.body(call), cut_note(call));
+        // A made image can be opened (RFC 0047).
+        if call.state == CallState::Done
+            && let Some(Details::GenerateImage { paths, .. }) = &call.details
+        {
+            details.open = paths.first().map(|p| p.resolved.clone());
+        }
+        Some(details)
     }
 
     /// `/diff`: the diffs of the edits and writes of the last turn, each
@@ -1426,6 +1429,27 @@ impl Render<'_> {
                     styles.dim,
                 )]);
                 self.entries(&mut out, listed, *entries);
+            }
+            Some(Details::GenerateImage {
+                paths,
+                prompt,
+                model,
+                size,
+                format,
+                references,
+                ..
+            }) => {
+                // Expanded: the prompt and the model (RFC 0047).
+                for line in prompt.text.lines() {
+                    out.push(vec![(line.to_owned(), styles.text)]);
+                }
+                out.push(vec![(format!("{model}, {format} {size}"), styles.dim)]);
+                for path in paths {
+                    out.push(vec![(format!("→ {}", path.resolved), styles.dim)]);
+                }
+                for path in references {
+                    out.push(vec![(format!("from {}", path.resolved), styles.dim)]);
+                }
             }
             Some(Details::FetchUrl { url, host, private }) => {
                 out.push(vec![(url.clone(), styles.text)]);

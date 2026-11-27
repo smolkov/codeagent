@@ -123,6 +123,7 @@ impl Conversation {
             | SessionEvent::Question(_)
             | SessionEvent::QuestionClosed { .. }
             | SessionEvent::Usage { .. }
+            | SessionEvent::ImagesMade { .. }
             | SessionEvent::TurnEnd(_) => String::new(),
         }
     }

@@ -75,12 +75,17 @@ pub fn model_candidates(config: &Config, prefix: &str) -> Vec<CompletionCandidat
         .providers
         .values()
         .flat_map(|provider| {
-            provider.models.values().map(move |model| {
-                (
-                    format!("{}/{}", provider.name, model.name),
-                    model.id.clone(),
-                )
-            })
+            // Only chat models: `--model` names a session's model.
+            provider
+                .models
+                .values()
+                .filter(|m| m.kind == crate::config::ModelKind::Chat)
+                .map(move |model| {
+                    (
+                        format!("{}/{}", provider.name, model.name),
+                        model.id.clone(),
+                    )
+                })
         })
         .filter(|(reference, _)| reference.starts_with(prefix))
         .map(|(reference, id)| CompletionCandidate::new(reference).help(Some(StyledStr::from(id))))

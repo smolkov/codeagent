@@ -153,6 +153,7 @@ When a spec file is added, renamed or removed, update this table and
 | [`tools-run.md`](tools-run.md) | draft | `run_command`. |
 | [`tools-lsp.md`](tools-lsp.md) | draft | `lsp`, and the errors after an edit. |
 | [`tools-web.md`](tools-web.md) | draft | `fetch_url`: limits, redirects, local addresses, HTML as text. |
+| [`tools-images.md`](tools-images.md) | draft | `generate_image` and `/image-gen`: image models, files, reference images, the question, the image back to the model. |
 | [`tools-model.md`](tools-model.md) | draft | `ask_user`, `todo`, `report`. |
 | [`skills.md`](skills.md) | draft | Skills: the `SKILL.md` format, where skills are found and which one wins, active skills in the prompt and as read-only directories, saving. |
 | [`providers.md`](providers.md) | draft | Agent–provider interface: shared request, message, event and error types; adapters per API type that encode and decode the provider's format; retries. |

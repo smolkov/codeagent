@@ -132,7 +132,7 @@ Commands: `/help`, `/model [PROVIDER/MODEL]` (without one, choose it as with
 `Ctrl-O`; with `--default` also make it the default of new sessions), `/sessions`, `/new [NAME]` (a session in the same workspace; the model
 picker starts on `default_model`, so `Enter` takes it), `/attach [NAME]`,
 `/rename NAME`, `/status [NAME]`, `/stats [7d|30d|all]`, `/lsp` (the language servers; `r` restart, `k` stop), `/skills [NAME]` (choose the session's skills; with a name, turn one on or off), `/settings`, `/theme [NAME]`, `/kill`, `/copy [N|code]`
-(the last answer, the one N back, or its last code block), `/diff` (the changes of the last turn), `/detach`, `/quit`. `/` in the empty input lists them:
+(the last answer, the one N back, or its last code block), `/diff` (the changes of the last turn), `/image-gen PATH PROMPT` (an image from the image model, see [Images](#images)), `/detach`, `/quit`. `/` in the empty input lists them:
 type to search, `Up` / `Down` select, `Enter` runs, `Tab` completes, `Esc` closes
 the list and keeps the text. After `/attach `, `/model ` and `/skills ` a list
 offers the session names, models and skills the same way. The list also shows commands of later
@@ -572,6 +572,38 @@ command rules allow. The session keeps the text it read, also after a
 restart; `/skills` marks a skill whose file changed since. A project's
 `.codeagent/config.toml` cannot set `[skills]`. Details:
 [`spec/skills.md`](spec/skills.md).
+
+## Images
+
+With an image model in the user file, the model gets the tool
+`generate_image`: it makes icons, placeholder pictures or illustrations
+from a prompt and saves them (PNG, JPEG or WebP, by the extension), or
+edits images of the workspace you name. It uses OpenAI's image API (or a
+server that speaks it) or a Gemini image model; Anthropic makes no images.
+
+```toml
+[providers.openai]
+api         = "openai-compatible"
+base_url    = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[providers.openai.models.image]
+id   = "gpt-image-1"
+kind = "image"            # an image model: no context_window, never a chat model
+
+[tools]
+image_model = "openai/image"
+```
+
+Each image costs money, so the call asks by default, also in the scratch
+directory; the question shows the whole prompt, the model, the size and the
+files. Allow it with `generate_image = ["assets/**"]` in
+`[permissions.allow]`; `edit` rules do not cover it. A chat model that reads
+images sees what it made and can try again. In the TUI, `o` in the details
+view of the call opens the image (locally, not over SSH), and
+`/image-gen PATH PROMPT` makes one without asking the chat model. `/status`
+and `/stats` count the images per image model. Details:
+[`spec/tools-images.md`](spec/tools-images.md).
 
 ## Limits
 

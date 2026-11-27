@@ -426,8 +426,16 @@ Milestones and their order: the "Next milestones" part below.
   - [x] `move_file`, `delete_file` (step 3)
   - [x] `fetch_url` (step 4)
   - [x] Background commands (step 5)
-- [ ] Images from text: `generate_image` with an image model,
-      `[tools] image_model` (RFC 0047, draft)
+- [x] Images from text: `generate_image` with an image model,
+      `[tools] image_model` (RFC 0047)
+  - [x] Image models: `kind = "image"`, `[tools] image_model` (step 1)
+  - [x] Adapters for `openai-compatible` and `gemini` (step 2)
+  - [x] The tool, with reference images and a mask (step 3)
+  - [x] The image back to a chat model that reads images (step 4)
+  - [x] TUI entry, `o` to open, images in `/status` and `/stats` (step 5)
+  - [x] `/image-gen PATH PROMPT` (step 6)
+  - [ ] Try it once against the real OpenAI and Gemini image APIs (the
+        tests use recorded answers).
 
 ## Security (RFC 0035)
 

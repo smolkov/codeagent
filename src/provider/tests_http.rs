@@ -29,6 +29,8 @@ struct Reply {
     stall: bool,
     /// Never send the headers.
     silent: bool,
+    /// Bytes sent after the parts (an image, RFC 0047).
+    raw: Vec<u8>,
 }
 
 impl Reply {
@@ -39,6 +41,7 @@ impl Reply {
             parts: vec![(Duration::ZERO, body.to_owned())],
             stall: false,
             silent: false,
+            raw: Vec::new(),
         }
     }
 
@@ -83,6 +86,7 @@ async fn serve(replies: Vec<Reply>) -> Server {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&seen);
+    let server_url = url.clone();
     tokio::spawn(async move {
         let mut replies = replies.into_iter();
         loop {
@@ -93,6 +97,7 @@ async fn serve(replies: Vec<Reply>) -> Server {
                 .next()
                 .unwrap_or_else(|| Reply::status(500, "no more replies"));
             let record = Arc::clone(&record);
+            let server_url = server_url.clone();
             tokio::spawn(async move {
                 // Read the head, then the body by content-length.
                 let mut data = Vec::new();
@@ -123,7 +128,10 @@ async fn serve(replies: Vec<Reply>) -> Server {
                     let n = socket.read(&mut buf).await.unwrap();
                     data.extend_from_slice(&buf[..n]);
                 }
-                let body = serde_json::from_slice(&data[head_end..head_end + length]).unwrap();
+                let raw = &data[head_end..head_end + length];
+                // A multipart body (image edits) is kept as text.
+                let body = serde_json::from_slice(raw)
+                    .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(raw).into_owned()));
                 lock(&record).push(Seen {
                     path,
                     headers,
@@ -144,10 +152,15 @@ async fn serve(replies: Vec<Reply>) -> Server {
                 }
                 for (pause, part) in &reply.parts {
                     tokio::time::sleep(*pause).await;
+                    // `{SERVER}` is this server's address.
+                    let part = part.replace("{SERVER}", &server_url);
                     if socket.write_all(part.as_bytes()).await.is_err() {
                         return;
                     }
                     let _ = socket.flush().await;
+                }
+                if socket.write_all(&reply.raw).await.is_err() {
+                    return;
                 }
                 if reply.stall {
                     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -587,4 +600,244 @@ async fn a_redirect_is_not_followed() {
     assert!(!e.message.contains("secret"), "{}", e.message);
     assert_eq!(elsewhere.requests(), 0, "nothing reached the other host");
     assert_eq!(server.requests(), 1, "not retried");
+}
+
+// Image models (RFC 0047).
+
+fn image_provider(server: &Server, api: Api) -> Arc<dyn images::ImageProvider> {
+    let model = config::Model {
+        name: "image".into(),
+        id: "gpt-image-1".into(),
+        display_name: "image".into(),
+        context_window: 0,
+        max_output_tokens: None,
+        temperature: None,
+        images: false,
+        kind: config::ModelKind::Image,
+    };
+    let key = KeySource::Cmd("printf sk-test".into());
+    images::with_retry_base(
+        &provider_config(api, &server.url, key),
+        &model,
+        &crate::startup::Startup::default(),
+        Duration::from_millis(10),
+    )
+    .unwrap()
+}
+
+fn image_request(count: u32) -> images::ImageRequest {
+    images::ImageRequest {
+        prompt: "a paper plane".into(),
+        size: images::Size::Square,
+        count,
+        background: None,
+        format: crate::image::Kind::Png,
+        references: Vec::new(),
+        mask: None,
+    }
+}
+
+fn b64_png() -> String {
+    crate::image::base64(&crate::image::fixtures::png(1024, 1024))
+}
+
+#[tokio::test]
+async fn openai_images_by_base64() {
+    let answer = json!({"data": [{"b64_json": b64_png()}, {"b64_json": b64_png()}]}).to_string();
+    let server = serve(vec![Reply::status(200, &answer)]).await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let out = provider
+        .generate(&image_request(2), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(out.images.len(), 2);
+    let seen = lock(&server.seen);
+    assert_eq!(seen[0].path, "/images/generations");
+    assert_eq!(seen[0].header("authorization"), Some("Bearer sk-test"));
+    assert_eq!(seen[0].body["n"], 2);
+}
+
+#[tokio::test]
+async fn openai_edits_go_as_multipart() {
+    let answer = json!({"data": [{"b64_json": b64_png()}]}).to_string();
+    let server = serve(vec![Reply::status(200, &answer)]).await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let mut request = image_request(1);
+    request.references = vec![images::Input {
+        kind: crate::image::Kind::Png,
+        bytes: crate::image::fixtures::png(8, 8),
+    }];
+    provider
+        .generate(&request, CancellationToken::new())
+        .await
+        .unwrap();
+    let seen = lock(&server.seen);
+    assert_eq!(seen[0].path, "/images/edits");
+    assert!(
+        seen[0]
+            .header("content-type")
+            .unwrap()
+            .starts_with("multipart/form-data; boundary="),
+        "{:?}",
+        seen[0].headers
+    );
+    assert!(
+        seen[0]
+            .body
+            .as_str()
+            .unwrap()
+            .contains("name=\"image\"; filename=\"image-1.png\"")
+    );
+}
+
+#[tokio::test]
+async fn an_image_url_on_the_providers_host_is_fetched_without_the_key() {
+    let answer = json!({"data": [{"url": "{SERVER}/files/1.png"}]}).to_string();
+    let server = serve(vec![
+        Reply::status(200, &answer),
+        Reply {
+            headers: vec![("content-type", "image/png")],
+            raw: crate::image::fixtures::png(1024, 1024),
+            ..Reply::status(200, "")
+        },
+    ])
+    .await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let out = provider
+        .generate(&image_request(1), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!((out.images.len(), out.images[0].width), (1, 1024));
+    let seen = lock(&server.seen);
+    assert_eq!(seen[1].path, "/files/1.png");
+    assert_eq!(seen[1].header("authorization"), None);
+}
+
+#[tokio::test]
+async fn an_image_url_elsewhere_over_http_is_refused() {
+    let answer = json!({"data": [{"url": "http://example.com/1.png"}]}).to_string();
+    let server = serve(vec![Reply::status(200, &answer)]).await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let e = provider
+        .generate(&image_request(1), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(
+        e.message
+            .contains("neither HTTPS nor on the provider's host"),
+        "{e}"
+    );
+    assert_eq!(server.requests(), 1);
+}
+
+#[tokio::test]
+async fn a_content_refusal_is_an_error_and_not_retried() {
+    let body = r#"{"error":{"message":"Your request was rejected by the safety system.","type":"image_generation_user_error","code":"moderation_blocked"}}"#;
+    let server = serve(vec![Reply::status(400, body)]).await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let e = provider
+        .generate(&image_request(1), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::InvalidRequest);
+    assert!(e.message.contains("rejected by the safety system"), "{e}");
+    assert_eq!(server.requests(), 1);
+}
+
+#[tokio::test]
+async fn a_busy_image_provider_is_tried_again_a_broken_one_not() {
+    let answer = json!({"data": [{"b64_json": b64_png()}]}).to_string();
+    let server = serve(vec![
+        Reply::status(429, r#"{"error":{"message":"slow down"}}"#),
+        Reply::status(200, &answer),
+    ])
+    .await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    assert!(
+        provider
+            .generate(&image_request(1), CancellationToken::new())
+            .await
+            .is_ok()
+    );
+    assert_eq!(server.requests(), 2);
+    // A cut connection may have made the image already: no second try.
+    let server = serve(vec![Reply {
+        stall: false,
+        ..Reply::status(200, "{\"data\": [")
+    }])
+    .await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    assert!(
+        provider
+            .generate(&image_request(1), CancellationToken::new())
+            .await
+            .is_err()
+    );
+    assert_eq!(server.requests(), 1);
+}
+
+#[tokio::test]
+async fn gemini_makes_one_request_per_image() {
+    let answer = json!({"candidates": [{"content": {"parts": [
+        {"inlineData": {"mimeType": "image/png", "data": b64_png()}}
+    ]}}]})
+    .to_string();
+    let server = serve(vec![
+        Reply::status(200, &answer),
+        Reply::status(200, &answer),
+    ])
+    .await;
+    let provider = image_provider(&server, Api::Gemini);
+    let out = provider
+        .generate(&image_request(2), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(out.images.len(), 2);
+    let seen = lock(&server.seen);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].path, "/v1beta/models/gpt-image-1:generateContent");
+    assert_eq!(seen[0].header("x-goog-api-key"), Some("sk-test"));
+}
+
+#[tokio::test]
+async fn cancelling_ends_an_image_request() {
+    let server = serve(vec![Reply {
+        silent: true,
+        ..Reply::status(200, "")
+    }])
+    .await;
+    let provider = image_provider(&server, Api::OpenAiCompatible);
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stop.cancel();
+    });
+    let e = provider
+        .generate(&image_request(1), cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Cancelled);
+}
+
+#[test]
+fn anthropic_makes_no_images() {
+    let model = config::Model {
+        name: "x".into(),
+        id: "x".into(),
+        display_name: "x".into(),
+        context_window: 0,
+        max_output_tokens: None,
+        temperature: None,
+        images: false,
+        kind: config::ModelKind::Image,
+    };
+    let e = images::from_config(
+        &provider_config(Api::Anthropic, "https://x", KeySource::None),
+        &model,
+        &crate::startup::Startup::default(),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(e.kind, ErrorKind::Unsupported);
 }

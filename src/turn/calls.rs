@@ -51,6 +51,8 @@ impl Runner {
         cancel: &CancellationToken,
     ) -> (Vec<Block>, Option<Stop>) {
         let mut results = Vec::new();
+        // Images the model gets after the results (RFC 0047).
+        let mut images = Vec::new();
         let mut stop = None;
         for call in calls {
             if stop.is_none() && cancel.is_cancelled() {
@@ -78,6 +80,15 @@ impl Runner {
                 output.text = secrets.hide(&output.text);
                 output.full = secrets.hide(&output.full);
             }
+            if let Some(made) = output.made.take() {
+                events.emit(SessionEvent::ImagesMade {
+                    model: made.model,
+                    images: made.images,
+                    input_tokens: made.input_tokens,
+                    output_tokens: made.output_tokens,
+                });
+            }
+            images.append(&mut output.images);
             events.emit(SessionEvent::ToolCall(ToolCallEvent {
                 details: None,
                 id: call.id.clone(),
@@ -117,6 +128,18 @@ impl Runner {
                 content: output.text,
                 is_error: output.is_error,
             });
+        }
+        // Only a model that reads images gets them; it can check what it
+        // made and try again.
+        let (_, model, model_name) = self.model.get_named();
+        if !images.is_empty() && model.images && !self.refused_images.contains(&model_name) {
+            let what = if images.len() == 1 {
+                "The image generate_image made, to check it:"
+            } else {
+                "The images generate_image made, to check them:"
+            };
+            results.push(Block::Text { text: what.into() });
+            results.extend(images.into_iter().map(Block::Image));
         }
         (results, stop)
     }

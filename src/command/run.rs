@@ -257,6 +257,10 @@ impl Run {
                 .map(Arc::new),
                 env: Env {
                     jobs: Arc::default(),
+                    images: crate::tools::generate_image::ImageEnv::from_config(
+                        &config,
+                        &ctx.startup,
+                    ),
                     permissions: Arc::new(config.permissions.clone()),
                     session: Arc::new(SessionRules::default()),
                     workspace: Arc::new(workspace),

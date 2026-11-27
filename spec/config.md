@@ -11,8 +11,8 @@ Statements marked **(assumption)** need a decision from the user.
 
 | File                          | Scope   | May define |
 |-------------------------------|---------|------------|
-| `~/.config/codeagent/config.toml`  | User    | Everything: providers, models, defaults, `[limits]`, `[history]`, `[session]`, `[secrets]`, `[permissions]`, `[commit]`, `[tui]`, `[themes]`, `[lsp]`, `[skills]`, `[run_command]`, `[sandbox]`. |
-| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)). Not providers, models, `[history]`, `[session]`, `[tui]`, `[themes]`, `[skills]`, `[run_command]` or `[sandbox]`. |
+| `~/.config/codeagent/config.toml`  | User    | Everything: providers, models, defaults, `[limits]`, `[history]`, `[session]`, `[secrets]`, `[permissions]`, `[commit]`, `[tui]`, `[themes]`, `[lsp]`, `[skills]`, `[run_command]`, `[sandbox]`, `[tools]`. |
+| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)). Not providers, models, `[history]`, `[session]`, `[tui]`, `[themes]`, `[skills]`, `[run_command]`, `[sandbox]` or `[tools]`. |
 
 `$XDG_CONFIG_HOME` replaces `~/.config` when it is set.
 
@@ -161,6 +161,11 @@ change applies to sessions started after it.
 same kind of key: `allow` or `deny`, default `allow`, `ask` a load error,
 no rules, and a project file may only set `deny`.
 
+`generate_image` (images from the image model, see
+[`tools-images.md`](tools-images.md)) is a tool key like the others, default
+`ask`, because each image costs money; rules name it by its paths. It is in
+no group.
+
 ### Tool groups
 
 A rule may name a group instead of a tool; it then applies to every tool of
@@ -171,6 +176,9 @@ the group. Groups are only allowed in rules, not as tool keys.
 | `read` | `read_file`, `list_files`, `search_files`, `lsp` |
 | `edit` | `edit_file`, `write_file`, `move_file`, `delete_file` |
 | `web` | `fetch_url` |
+
+`generate_image` is in no group: `edit` rules do not allow it
+(RFC 0047).
 
 So `read = ["secrets/**"]` in `[permissions.deny]` keeps files below
 `secrets/` out of reading, listing, searching and language server questions
@@ -434,7 +442,8 @@ builtin_except = ["deploy/certs/*.pem", ".env.test"]
 It lifts only the built-in rules: a `deny` rule of the user or project
 file on the same path still denies.
 
-A `deny` rule for the `edit` group protects git's own files (RFC 0035):
+A `deny` rule for the `edit` group and `generate_image` (RFC 0047)
+protects git's own files (RFC 0035):
 
 | Rule | Patterns |
 |------|----------|
@@ -443,7 +452,7 @@ A `deny` rule for the `edit` group protects git's own files (RFC 0035):
 Hooks in `.git/hooks` and settings like `core.fsmonitor` or
 `core.hooksPath` in `.git/config` make `git` run commands later, outside
 any permission check. So `edit_file`, `write_file`, `move_file`,
-`delete_file` and redirections
+`delete_file`, `generate_image` and redirections
 (`echo x > .git/config`) may not write there, whatever `allow` rule
 matches; `.git` alone also covers the `.git` file of a submodule or
 worktree, which names the git directory. Reading stays allowed, and `git`
@@ -815,6 +824,29 @@ default_dirs = true
   own skill directories are searched too, although a project file may not
   have `[skills]`.
 
+## Tools
+
+Settings for tools that need more than permissions. User file only; a
+project file with `[tools]` is a load error, as it cannot name providers
+either.
+
+```toml
+[providers.openai.models.image]
+id   = "gpt-image-1"
+kind = "image"
+
+[tools]
+# The image model of generate_image and /image-gen (RFC 0047). Unset: the
+# tool is not offered.
+image_model = "openai/image"
+```
+
+- `image_model` names a model with `kind = "image"`, as a model reference
+  (the short form works when one provider has the name). An unknown name
+  is a load error (`unknown image model`), and so is a chat model (`is a
+  chat model; set kind = "image" on an image model`).
+- See [`tools-images.md`](tools-images.md).
+
 ## TUI
 
 Settings for the full-screen interface (see [`tui.md`](tui.md)). Only allowed
@@ -1059,9 +1091,10 @@ or shown in the TUI.
 |---------------------|----------|---------|
 | `id`                | yes      | Model id the provider's API expects. For `gemini` it is part of the request path, so `/`, `?` and `#` are a load error. |
 | `display_name`      | no       | Name shown in the TUI. Default: the model's config name. |
-| `context_window`    | yes      | Maximum context size in tokens; used for the header gauge and history truncation. |
+| `context_window`    | yes      | Maximum context size in tokens; used for the header gauge and history truncation. Not for an image model. |
 | `max_output_tokens` | no       | Maximum tokens per answer. Default: provider default. |
 | `temperature`       | no       | Sampling temperature. Default: provider default. |
+| `kind`              | no       | `chat` (default) or `image` (RFC 0047). An image model makes images for `generate_image` ([Tools](#tools)); it needs no `context_window`, does not read images, is never a session's model (not in `default_model`, `--model`, `/model`, `commit.model`, `CODEAGENT_MODEL` or the model picker) and is listed by `codeagent models` with `image`. On an `anthropic` provider it is a load error. |
 | `images`            | no       | `true` or `false`: the model reads images in messages (RFC 0034, [`tui-conversation.md`](tui-conversation.md), "Images"). Default `true` for `anthropic` and `gemini`, `false` for `openai-compatible`, where many local models read only text. A message with images to a model without is refused. A model set to `true` that refuses an image gets text notes instead for the rest of the session ([`agent-loop.md`](agent-loop.md), "Errors"). |
 
 ### Model references
@@ -1086,7 +1119,9 @@ It is an error when:
 - an `openai-compatible` provider has no `base_url`;
 - `base_url` does not start with `http://` or `https://`;
 - a provider or model name is empty or contains `/`;
-- a model has no `id` or `context_window`, or a number is out of range:
+- a model has an unknown `kind`, or `kind = "image"` on an `anthropic`
+  provider; `tools.image_model` names no image model;
+- a chat model has no `context_window`, a model no `id`, or a number is out of range:
   `context_window` and `max_output_tokens` at least 1, `timeout_s` 1–86400,
   `max_retries` 0–100, `temperature` 0–2, `tui.max_fps` 1–120, `tui.group_tools_min` 2–100,
   `limits.max_requests` and `limits.max_tool_calls` 1–10000;
