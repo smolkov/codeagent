@@ -372,6 +372,12 @@ impl Checker<'_> {
                 display_word(first)
             ));
         }
+        if let Some(rule) = self.may_match_strict(part) {
+            return unsafe_reason(&format!(
+                "a word is only known when it runs and may match {}",
+                Decision::from_rule(rule).reason
+            ));
+        }
         let allowed = self
             .rules()
             .filter(|r| r.action == Action::Allow)
@@ -413,6 +419,27 @@ impl Checker<'_> {
                 )),
                 _ => None,
             }
+        })
+    }
+
+    /// A `deny` or `ask` rule that may match the part once the shell has
+    /// expanded its words (`find . ${X:--exec} …`, RFC 0048).
+    fn may_match_strict(&self, part: &Part) -> Option<&Rule> {
+        if !part.words.iter().any(|w| w.dynamic) {
+            return None;
+        }
+        [Action::Deny, Action::Ask].into_iter().find_map(|action| {
+            self.rules().filter(|r| r.action == action).find(|rule| {
+                let single = |p: &Pattern, wild: bool| match p {
+                    Pattern::Command(c) if !c.is_pipeline() && wild => c.may_match_strict(part),
+                    Pattern::Command(c) if !c.is_pipeline() => c.matches_strict(part),
+                    _ => false,
+                };
+                // An exception holds only for what it names as written.
+                rule.tools.contains(&Tool::RunCommand)
+                    && (rule.patterns.is_empty() || rule.patterns.iter().any(|p| single(p, true)))
+                    && !rule.except.iter().any(|p| single(p, false))
+            })
         })
     }
 
@@ -582,13 +609,34 @@ fn shell_string(part: &Part) -> Option<Option<String>> {
         return None;
     }
     let mut args = args.iter();
-    for arg in args.by_ref() {
+    while let Some(arg) = args.next() {
         let text = arg.text.as_str();
-        if text == "--" || !text.starts_with('-') {
+        if arg.dynamic {
+            // Could be `-c`.
+            return Some(None);
+        }
+        if text == "--" || text.len() < 2 || !(text.starts_with('-') || text.starts_with('+')) {
             return None;
         }
-        if text.len() > 1 && !text.starts_with("--") && text.contains('c') {
+        if text.starts_with("--") {
+            // Long options that take a value (bash).
+            if matches!(text, "--rcfile" | "--init-file") {
+                args.next();
+            }
+            continue;
+        }
+        let flags = text.get(1..).unwrap_or("");
+        // `-o NAME` and `-O NAME` take a value (RFC 0048): `sh -o posix -c …`.
+        let value = flags.contains(['o', 'O']);
+        if flags.contains('c') {
+            if value {
+                // `-oc NAME STRING`: which word is the string is unclear.
+                return Some(None);
+            }
             break;
+        }
+        if value {
+            args.next();
         }
     }
     let string = args.next()?;

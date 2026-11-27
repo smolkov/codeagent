@@ -66,8 +66,9 @@ same way; `--report=json` escapes them as JSON does.
 
 Questions show such characters instead of removing them, so the user sees
 that a command hides something: `␛` for `ESC`, `⟨U+202E⟩` for the others,
-zero-width characters (U+200B–U+200F, U+FEFF) too (`\e` and `<U+202E>`
-without Unicode), and a line `note: this question contains 2 hidden
+invisible characters too: U+200B–U+200F, U+FEFF, the soft hyphen U+00AD,
+U+061C, U+180E, U+2028–U+2029, U+2060–U+2064 and the tag characters
+U+E0000–U+E007F (RFC 0048) (`\e` and `<U+202E>` without Unicode), and a line `note: this question contains 2 hidden
 characters, shown as ⟨…⟩`. The answer is built from the question as the
 server sent it, so an "always" rule stays as proposed.
 
@@ -444,7 +445,11 @@ an invalid name.
 Session rules in the file are not imported (RFC 0035); each one is named
 on standard error: `codeagent: left out the session rule allow
 run_command(cargo test) (rules are not imported)`. They can be granted
-again with "always".
+again with "always". Active skills and queued messages are not imported
+either (RFC 0048): `codeagent: left out the skill pdf (skills are not
+imported)`, and `codeagent: left out 2 queued messages (queued messages are
+not imported)` (`1 queued message` for one). The skills can be turned on
+again, the messages sent again.
 
 ## codeagent send
 
@@ -696,8 +701,8 @@ skills, it prints the directories searched. It needs no server. Exit `0`;
 
 ```
 release-check  config   ~/team/release-check  Steps before a release.
-pdf            project  .agents/skills/pdf    Project PDF.
-pdf            user     ~/.claude/skills/pdf  shadowed by .agents/skills/pdf
+pdf            user     ~/.claude/skills/pdf  Read PDF files.
+pdf            project  .agents/skills/pdf    shadowed by ~/.claude/skills/pdf
 ```
 
 `--json` prints an object: `skills` (each with `name`, `description`,

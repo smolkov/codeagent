@@ -163,6 +163,7 @@ mod tests {
         let skills_dir = tmp.path().join("skills");
         std::fs::create_dir_all(&ws_dir).unwrap();
         std::fs::create_dir_all(skills_dir.join("a")).unwrap();
+        std::fs::write(skills_dir.join("a/SKILL.md"), "# A\n").unwrap();
         let ws = Workspace::new(&ws_dir, &[], None).unwrap();
         let base = with_lsp(&system_prompt(&ws, "x"), ".rs");
         assert_eq!(with_skills(&base, &ws, &[]), base);

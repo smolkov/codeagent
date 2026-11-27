@@ -986,8 +986,11 @@ impl Conn {
     fn import(&self, path: &Path, name: Option<String>) -> Reply {
         let shared = &self.shared;
         let mut bundle = store::read_bundle(path).map_err(ErrorReply::failed)?;
-        // Session rules are not imported (RFC 0035).
+        // Session rules are not imported (RFC 0035), nor active skills and
+        // queued messages (RFC 0048).
         let dropped_rules = bundle.take_rules();
+        let dropped_skills = bundle.take_skills();
+        let dropped_queued = bundle.take_queued();
         if let Some(name) = &name {
             check_name(name)?;
         }
@@ -1022,6 +1025,8 @@ impl Conn {
         Ok(Payload::Imported {
             session: Box::new(info),
             dropped_rules,
+            dropped_skills,
+            dropped_queued,
         })
     }
 }

@@ -115,3 +115,4 @@ Sections that do not apply may be left out.
 | [0045](0045-undo.md) | Undo: snapshots of the conversation and the files | draft |
 | [0046](0046-missing-tools.md) | Missing tools: task list, several edits, move and delete, fetch, background commands | done |
 | [0047](0047-image-generation.md) | Images from text: the `generate_image` tool | draft |
+| [0048](0048-security-review-three.md) | Third security review: imports, expanded words, `find` writes, bounded reads, skill order | done |

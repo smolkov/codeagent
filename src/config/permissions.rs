@@ -594,7 +594,8 @@ const GIT_MESSAGE: &str = "files in .git change how git runs; use git commands i
 /// The message of the built-in asks for command options.
 const OPTION_MESSAGE: &str = "this option runs another command";
 
-/// Options of common commands that run another command (RFC 0035): an
+/// Options of common commands that run another command (RFC 0035), or
+/// that write a file the rules do not see (`find -fprint`, RFC 0048): an
 /// `allow` rule for the command does not allow them.
 const COMMAND_OPTIONS: [&[&str]; 6] = [
     &[
@@ -602,6 +603,8 @@ const COMMAND_OPTIONS: [&[&str]; 6] = [
         "find ** -execdir",
         "find ** -ok",
         "find ** -okdir",
+        "find ** -fprint*",
+        "find ** -fls",
     ],
     &[
         "git ** -c",

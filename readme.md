@@ -408,7 +408,8 @@ whose own tests need one keeps it with `[run_command] keep_env =
 Text from the model and from tools reaches your terminal without escape
 sequences, so it cannot write your clipboard or overwrite a question;
 questions show hidden characters as `⟨U+202E⟩` instead. An imported
-session brings no "always" rules along, and requests to a provider never
+session brings no "always" rules, active skills or queued messages along,
+and requests to a provider never
 follow a redirect.
 
 On Linux, commands can also run in a sandbox (needs `bwrap`, from the
@@ -548,11 +549,12 @@ description: Steps before tagging a release of a Rust crate.
 ```
 
 `codeagent` finds skills in the directories of your user file's `[skills] dirs`,
-then in `.codeagent/skills`, `.opencode/skills`, `.claude/skills` and
-`.agents/skills` of the workspace, then in `~/.config/codeagent/skills`,
-`~/.config/opencode/skills`, `~/.claude/skills` and `~/.agents/skills`, also in subdirectories (`synced/<id>/<skill>/`). When
+then in `~/.config/codeagent/skills`, `~/.config/opencode/skills`,
+`~/.claude/skills` and `~/.agents/skills`, then in `.codeagent/skills`,
+`.opencode/skills`, `.claude/skills` and `.agents/skills` of the workspace,
+also in subdirectories (`synced/<id>/<skill>/`). When
 two skills have the same name, the earlier
-directory wins. `codeagent skills` lists what it finds, and why a file is
+directory wins, so a repository cannot replace one of your skills. `codeagent skills` lists what it finds, and why a file is
 skipped.
 
 ```toml

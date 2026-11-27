@@ -666,9 +666,9 @@ fn builtin_except() {
         }
     }
     // Every shipped pattern parses: secret files, `.git`, then the
-    // options of find, git, rg, tar, rsync and ssh (RFC 0035).
+    // options of find, git, rg, tar, rsync and ssh (RFC 0035, RFC 0048).
     let counts: Vec<usize> = p.builtin.iter().map(|r| r.patterns.len()).collect();
-    assert_eq!(counts, [2, 7, 2, 3, 4, 7, 1, 4, 2, 2]);
+    assert_eq!(counts, [2, 7, 2, 3, 6, 7, 1, 4, 2, 2]);
 
     // The text of a built-in command pattern lifts that pattern only.
     let config = ok(&with("[permissions]\nbuiltin_except = [\"git config\"]\n"));
@@ -1793,4 +1793,25 @@ fn an_api_key_in_a_file_others_can_read_gives_a_warning() {
     std::fs::write(&file, BASE).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(load(&options(&file)).unwrap().warnings.is_empty());
+}
+
+/// A repository's project file that never ends or is too large is an
+/// error, not read (RFC 0048).
+#[test]
+fn a_project_file_must_be_a_bounded_regular_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("config.toml"), BASE).unwrap();
+    let options = save_options(tmp.path(), Environment::default());
+    let project = options.workspace.join(".codeagent");
+    std::fs::create_dir_all(&project).unwrap();
+    let file = project.join("config.toml");
+    std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+    let e = load(&options).unwrap_err().to_string();
+    assert!(e.contains("cannot read: not a regular file"), "{e}");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, vec![b'#'; 1024 * 1024 + 1]).unwrap();
+    let e = load(&options).unwrap_err().to_string();
+    assert!(e.contains("cannot read: larger than 1024 KiB"), "{e}");
+    std::fs::write(&file, "default_model = \"qwen\"\n").unwrap();
+    assert!(load(&options).is_ok());
 }

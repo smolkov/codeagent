@@ -156,6 +156,32 @@ impl Bundle {
         });
         rules
     }
+
+    /// Takes the skill changes out of the log and returns the names of the
+    /// skills they turned on. A skill's text is trusted as the user's and
+    /// its directory becomes readable, so a file from someone else must not
+    /// bring them (RFC 0048).
+    pub fn take_skills(&mut self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        self.events.retain(|stamped| match &stamped.event {
+            SessionEvent::SkillsChanged { added, .. } => {
+                for skill in added {
+                    if !names.contains(&skill.name) {
+                        names.push(skill.name.clone());
+                    }
+                }
+                false
+            }
+            _ => true,
+        });
+        names
+    }
+
+    /// Takes the queued messages out and returns how many there were: they
+    /// would start turns as soon as the session resumes (RFC 0048).
+    pub fn take_queued(&mut self) -> usize {
+        std::mem::take(&mut self.meta.queued).len()
+    }
 }
 
 /// A loaded session.

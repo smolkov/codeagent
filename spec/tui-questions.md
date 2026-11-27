@@ -49,7 +49,7 @@ It has no `a`: "yes" already lasts for the session.
 
 
 A question whose text holds hidden characters (control characters,
-bidirectional controls, zero-width characters) shows them as `⟨U+202E⟩`
+bidirectional controls, zero-width and other invisible characters) shows them as `⟨U+202E⟩`
 (`␛` for `ESC`) and starts with the line `note: this question contains N
 hidden characters, shown as ⟨…⟩` in the warning colour (RFC 0035; see
 [`command.md`](command.md), "Terminal output"). The answer, and an

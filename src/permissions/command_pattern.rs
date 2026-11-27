@@ -76,14 +76,24 @@ impl CommandPattern {
     /// inside wrappers such as `sudo`. `allow` rules match as written.
     pub fn matches(&self, part: &Part) -> bool {
         match self.stages.as_slice() {
-            [stage] => stage_matches(stage, part, false),
+            [stage] => stage_matches(stage, part, false, false),
             _ => false,
         }
     }
 
     pub fn matches_strict(&self, part: &Part) -> bool {
         match self.stages.as_slice() {
-            [stage] => stage_matches(stage, part, true),
+            [stage] => stage_matches(stage, part, true, false),
+            _ => false,
+        }
+    }
+
+    /// Like [`Self::matches_strict`], but a word built when the command
+    /// runs (`$X`, `${X:--exec}`, `{a,b}`) matches any pattern word: the
+    /// rule may match once the shell expands it (RFC 0048).
+    pub fn may_match_strict(&self, part: &Part) -> bool {
+        match self.stages.as_slice() {
+            [stage] => stage_matches(stage, part, true, true),
             _ => false,
         }
     }
@@ -98,7 +108,7 @@ impl CommandPattern {
             self.stages
                 .iter()
                 .zip(window)
-                .all(|(stage, part)| stage_matches(stage, part, true))
+                .all(|(stage, part)| stage_matches(stage, part, true, false))
         })
     }
 }
@@ -109,8 +119,23 @@ impl fmt::Display for CommandPattern {
     }
 }
 
-fn stage_matches(stage: &[WordPattern], part: &Part, strict: bool) -> bool {
-    let all: Vec<&str> = part.words.iter().map(|w| w.text.as_str()).collect();
+/// A word of a command: its text, and whether it may match any pattern
+/// word (`wild` matching of a word built at run time).
+#[derive(Clone, Copy)]
+struct Text<'a> {
+    text: &'a str,
+    any: bool,
+}
+
+fn stage_matches(stage: &[WordPattern], part: &Part, strict: bool, wild: bool) -> bool {
+    let all: Vec<Text<'_>> = part
+        .words
+        .iter()
+        .map(|w| Text {
+            text: w.text.as_str(),
+            any: wild && w.dynamic,
+        })
+        .collect();
     if !strict {
         return words_match(stage, &all, false);
     }
@@ -121,13 +146,13 @@ fn stage_matches(stage: &[WordPattern], part: &Part, strict: bool) -> bool {
     // Look through wrappers: any later word may be the wrapped command.
     let is_wrapper = command
         .first()
-        .is_some_and(|w| WRAPPERS.contains(&file_name(w)));
+        .is_some_and(|w| WRAPPERS.contains(&file_name(w.text)));
     is_wrapper
         && (1..command.len()).any(|i| words_match(stage, command.get(i..).unwrap_or(&[]), true))
 }
 
 /// Pattern words against the first words; further words are allowed.
-fn words_match(pattern: &[WordPattern], words: &[&str], by_name: bool) -> bool {
+fn words_match(pattern: &[WordPattern], words: &[Text<'_>], by_name: bool) -> bool {
     let Some((first, rest)) = pattern.split_first() else {
         return true;
     };
@@ -137,10 +162,11 @@ fn words_match(pattern: &[WordPattern], words: &[&str], by_name: bool) -> bool {
         }
         WordPattern::Glob(glob) => match words.split_first() {
             Some((word, others)) => {
-                let hit = glob.is_match(word)
+                let hit = word.any
+                    || glob.is_match(word.text)
                     || (by_name
                         && !glob.glob().glob().contains('/')
-                        && glob.is_match(file_name(word)));
+                        && glob.is_match(file_name(word.text)));
                 hit && words_match(rest, others, false)
             }
             None => false,
@@ -226,6 +252,32 @@ mod tests {
                 p.matches_strict(&part),
                 strict,
                 "strict: {pattern} vs {command}"
+            );
+        }
+    }
+
+    #[test]
+    fn words_built_at_run_time_may_match() {
+        // (pattern, command, may match)
+        for (pattern, command, expected) in [
+            ("find ** -exec", "find . ${X:--exec} sh -c id ;", true),
+            ("find ** -exec", "find . $X sh -c id ;", true),
+            ("find ** -exec", "find . {-exec,} sh -c id ;", true),
+            ("find ** -exec", "find . -name \"$X\"", true),
+            ("find ** -exec", "find . -name x", false),
+            ("git ** -c", "git ${Y:--c} alias.x=!id x", true),
+            ("rm", "echo $X", false),
+        ] {
+            let p = pat(pattern);
+            let part = part(command);
+            assert_eq!(
+                p.may_match_strict(&part),
+                expected,
+                "{pattern} vs {command}"
+            );
+            assert!(
+                !p.matches_strict(&part) || expected,
+                "{pattern} vs {command}"
             );
         }
     }

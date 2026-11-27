@@ -27,7 +27,7 @@ fn skill(dir: &Path, name: &str, description: &str, body: &str) {
 }
 
 /// A home with a user skill `pdf`, a team directory with `release-check`
-/// and a workspace skill `pdf` that wins over the user one.
+/// and a workspace skill `pdf` that the user one wins over (RFC 0048).
 fn env(name: &str, server: &Server) -> Env {
     let probe = Env::new(name, server, "");
     let team = probe.root.join("team");
@@ -72,8 +72,8 @@ fn list_as_table() {
     assert_eq!(
         stdout(&out),
         "release-check  config   ~/team/release-check  Steps before a release.\n\
-         pdf            project  .agents/skills/pdf    Project PDF.\n\
-         pdf            user     ~/.claude/skills/pdf  shadowed by .agents/skills/pdf\n"
+         pdf            user     ~/.claude/skills/pdf  Read PDF files.\n\
+         pdf            project  .agents/skills/pdf    shadowed by ~/.claude/skills/pdf\n"
     );
     assert_eq!(
         stderr(&out),
@@ -95,7 +95,7 @@ fn list_as_json() {
     assert_eq!(skills[1]["shadowed_by"], Value::Null);
     assert_eq!(
         skills[2]["shadowed_by"].as_str().unwrap(),
-        env.work().join(".agents/skills/pdf").to_str().unwrap()
+        env.root.join(".claude/skills/pdf").to_str().unwrap()
     );
     assert_eq!(value["dirs"].as_array().unwrap().len(), 9);
     assert_eq!(value["warnings"].as_array().unwrap().len(), 1);
@@ -109,11 +109,15 @@ fn nothing_found() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let text = stdout(&out);
     assert!(
-        text.starts_with("no skills found; searched:\n  .codeagent/skills\n  .opencode/skills\n"),
+        text.starts_with(
+            "no skills found; searched:\n  ~/config/codeagent/skills\n  ~/config/opencode/skills\n"
+        ),
         "{text}"
     );
     assert!(
-        text.contains("  ~/config/codeagent/skills\n  ~/config/opencode/skills\n"),
+        text.ends_with(
+            "  .codeagent/skills\n  .opencode/skills\n  .claude/skills\n  .agents/skills\n"
+        ),
         "{text}"
     );
 }
@@ -140,9 +144,9 @@ fn run_with_a_skill_puts_its_text_into_the_prompt() {
     let pdf = system.find("<skill name=\"pdf\"").unwrap();
     assert!(release < pdf, "{system}");
     assert!(system.contains("Run the tests.\n</skill>"), "{system}");
-    // The workspace's pdf wins over the user one.
-    assert!(system.contains("Project rules."), "{system}");
-    assert!(!system.contains("Use pdftotext."), "{system}");
+    // The user's pdf wins over the workspace one (RFC 0048).
+    assert!(system.contains("Use pdftotext."), "{system}");
+    assert!(!system.contains("Project rules."), "{system}");
     assert!(system.contains("(read only)"), "{system}");
 }
 

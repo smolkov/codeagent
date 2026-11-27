@@ -285,11 +285,16 @@ pub enum Payload {
     Sessions {
         sessions: Vec<SessionInfo>,
     },
-    /// After `import`: the session, and the session rules of the file that
-    /// were left out (RFC 0035).
+    /// After `import`: the session, and what of the file was left out: its
+    /// session rules (RFC 0035), the names of its active skills and the
+    /// number of its queued messages (RFC 0048).
     Imported {
         session: Box<SessionInfo>,
         dropped_rules: Vec<String>,
+        #[serde(default)]
+        dropped_skills: Vec<String>,
+        #[serde(default)]
+        dropped_queued: usize,
     },
     Status(Status),
     SessionStatus {

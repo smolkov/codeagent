@@ -32,20 +32,37 @@ impl Execute for Import {
             path,
             name: self.name.clone(),
         };
-        let (name, dropped) = with_client(ctx, true, async |client| {
+        let (name, rules, skills, queued) = with_client(ctx, true, async |client| {
             match client.request(request).await? {
                 Payload::Imported {
                     session,
                     dropped_rules,
-                } => Ok((session.name, dropped_rules)),
+                    dropped_skills,
+                    dropped_queued,
+                } => Ok((session.name, dropped_rules, dropped_skills, dropped_queued)),
                 other => Err(unexpected(&other)),
             }
         })?;
-        for rule in dropped {
+        for rule in rules {
             crate::output::note(&format!(
                 "left out the session rule {} (rules are not imported)",
                 crate::text::safe::terminal(&rule)
             ));
+        }
+        for skill in skills {
+            crate::output::note(&format!(
+                "left out the skill {} (skills are not imported)",
+                crate::text::safe::terminal(&skill)
+            ));
+        }
+        match queued {
+            0 => {}
+            1 => {
+                crate::output::note("left out 1 queued message (queued messages are not imported)")
+            }
+            n => crate::output::note(&format!(
+                "left out {n} queued messages (queued messages are not imported)"
+            )),
         }
         write_stdout(&format!("{name}\n"))
     }

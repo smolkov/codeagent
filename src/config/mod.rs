@@ -639,7 +639,8 @@ pub fn load_with_user_text(
     options: &LoadOptions,
 ) -> Result<Config, Error> {
     let project_path = options.workspace.join(".codeagent").join("config.toml");
-    let project_text = match fs::read_to_string(&project_path) {
+    // A repository's file: a regular file of bounded size (RFC 0048).
+    let project_text = match crate::files::read_regular_text(&project_path, MAX_PROJECT_FILE) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(read_error(&project_path, &e)),
@@ -677,6 +678,9 @@ fn readable_key_warning(config: &Config, path: &Path) -> Option<String> {
         )
     })
 }
+
+/// The largest project file read: far more than any real one.
+const MAX_PROJECT_FILE: usize = 1024 * 1024;
 
 fn read_error(path: &Path, e: &io::Error) -> Error {
     Error::Config(ConfigErrors(vec![ConfigError {

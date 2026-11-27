@@ -443,6 +443,20 @@ Milestones and their order: the "Next milestones" part below.
       `text::safe::terminal` (RFC 0035 testing; left out, see the RFC).
 - [ ] Sandbox for language servers (out of RFC 0035).
 
+## Third security review (RFC 0048)
+
+- [x] Imports without active skills and queued messages; a skill directory
+      is readable only with a `SKILL.md`.
+- [x] Words built at run time ask where a `deny` or `ask` rule may match.
+- [x] Built-in asks for `find -fprint*` and `find -fls`.
+- [x] Project file and `SKILL.md` read only as bounded regular files.
+- [x] The user's skill directories before the workspace's.
+- [x] `sh -o NAME -c STRING`: the string is checked.
+- [x] More invisible characters shown in questions.
+- [ ] RFC 0036 (agents) and RFC 0042 (the model turns on skills): keep
+      these guards; agent files of the repository and imported files may
+      not widen permissions.
+
 ## Dependency advisories (RFC 0037)
 
 - [x] `spec/security.md`: the supply chain and how an advisory is handled.

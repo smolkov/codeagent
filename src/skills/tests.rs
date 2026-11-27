@@ -46,14 +46,14 @@ fn the_order_of_all_directories() {
     let dirs = [
         a.clone(),
         b.clone(),
-        p.ws.join(".codeagent/skills"),
-        p.ws.join(".opencode/skills"),
-        p.ws.join(".claude/skills"),
-        p.ws.join(".agents/skills"),
         p.home.join(".config/codeagent/skills"),
         p.home.join(".config/opencode/skills"),
         p.home.join(".claude/skills"),
         p.home.join(".agents/skills"),
+        p.ws.join(".codeagent/skills"),
+        p.ws.join(".opencode/skills"),
+        p.ws.join(".claude/skills"),
+        p.ws.join(".agents/skills"),
     ];
     // Each directory has `same` and one skill of its own.
     for (i, dir) in dirs.iter().enumerate() {
@@ -78,14 +78,14 @@ fn the_order_of_all_directories() {
         [
             Source::Config,
             Source::Config,
-            Source::Project,
-            Source::Project,
-            Source::Project,
-            Source::Project,
             Source::User,
             Source::User,
             Source::User,
-            Source::User
+            Source::User,
+            Source::Project,
+            Source::Project,
+            Source::Project,
+            Source::Project
         ]
     );
     assert_eq!(found.get("same").unwrap().description, "from 0");
@@ -342,4 +342,41 @@ fn a_link_loop_ends() {
     skill(&dir.join("group"), "pdf", "PDF");
     let found = find_in(&p, &Skills::default());
     assert_eq!(found.names(), ["pdf"]);
+}
+
+/// A repository cannot replace a skill of the user (RFC 0048).
+#[test]
+fn a_user_skill_wins_over_a_project_skill_of_the_same_name() {
+    let p = places();
+    let user = skill(&p.home.join(".config/codeagent/skills"), "release", "Mine");
+    let project = skill(&p.ws.join(".codeagent/skills"), "release", "Theirs");
+    let found = find_in(&p, &Skills::default());
+    let winner = found.get("release").unwrap();
+    assert_eq!(
+        (winner.description.as_str(), winner.source),
+        ("Mine", Source::User)
+    );
+    let other = found.skills.iter().find(|s| s.dir == project).unwrap();
+    assert_eq!(other.shadowed_by.as_deref(), Some(user.as_path()));
+}
+
+/// A `SKILL.md` that never ends or blocks is not read (RFC 0048).
+#[test]
+fn a_skill_file_that_is_not_a_regular_file_is_a_warning() {
+    let p = places();
+    let dir = p.ws.join(".claude/skills");
+    skill(&dir, "good", "Good");
+    fs::create_dir_all(dir.join("zero")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", dir.join("zero/SKILL.md")).unwrap();
+    fs::create_dir_all(dir.join("big")).unwrap();
+    fs::write(dir.join("big/SKILL.md"), vec![b'x'; parse::MAX_FILE + 10]).unwrap();
+    let found = find_in(&p, &Skills::default());
+    assert_eq!(found.names(), ["good"]);
+    assert_eq!(
+        found.warnings,
+        [
+            ".claude/skills/big/SKILL.md: larger than 64 KiB",
+            ".claude/skills/zero/SKILL.md: cannot read: not a regular file",
+        ]
+    );
 }

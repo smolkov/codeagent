@@ -407,7 +407,11 @@ also queued messages; the values stay in the server's memory only.
   unique or a given one. Image names in the file must be `<sha256>.<ext>`
   and match their bytes. Session rules ("always" answers) in the file are
   left out, and `codeagent import` names each one: a file from someone
-  else must not grant permissions (RFC 0035). Use them to
+  else must not grant permissions (RFC 0035). Active skills
+  (`skills_changed` events) and queued messages are left out and named the
+  same way: a skill's text is trusted as the user's and its directory
+  becomes readable, and a queued message would start a turn as soon as the
+  session resumes (RFC 0048). Use them to
   archive a session or move it to another machine.
 
 ## Open questions

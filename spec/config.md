@@ -48,7 +48,11 @@ command-line options.
 load error (exit `2`), not the "no user config file" message.
 
 The project file is `.codeagent/config.toml` in the workspace directory itself;
-parent directories are not searched.
+parent directories are not searched. It is read only if it is a regular
+file (a link to one counts) of at most 1 MiB; a link to `/dev/zero`, a FIFO
+or a larger file is a load error that names the file, `cannot read: not a
+regular file` or `cannot read: larger than 1024 KiB`, so that a repository
+cannot make `codeagent` block or run out of memory (RFC 0048).
 
 ### Environment variables
 
@@ -281,12 +285,25 @@ matched on its own, word by word. **(assumption)**
   denied by `rm`, whatever options the wrapper has. An `allow` rule must
   match the part as written, so `ls` does not allow `sudo ls`.
 - `sh -c`, `bash -c`, `zsh -c`, `dash -c` and `ksh -c` (also with joined
-  flags such as `-ec`) with a literal string: the string is split and
+  flags such as `-ec`, flags with `+` such as `+x`, and options with a
+  value before `-c`: `-o posix`, `-O extglob`, `--rcfile FILE`,
+  `--init-file FILE`) with a literal string: the string is split and
   checked like a command line of its own, and the shell part itself only
   against `deny` and `ask` rules. With anything else (a variable, a
-  substitution) the part asks.
+  substitution, `-oc` where it is unclear which word is the string) the
+  part asks.
 - A command name that is only known when the command runs (`$CMD x`,
   `` `which ls` ``) asks, unless a `deny` or `ask` rule matches the part.
+- A word that is only known when the command runs — a variable
+  (`$X`, `${X:--exec}`), a substitution (`$(printf -- -exec)`) or a brace
+  expansion (`{-exec,}`, `{1..3}`; bash does it, `dash` does not) — may
+  stand for any word of a `deny` or `ask` pattern. If such a rule could
+  match that way, the part asks, offers no "always", and the reason says
+  `the command cannot be checked: a word is only known when it runs and
+  may match rule ask run_command(find ** -exec, …) (built-in)` (RFC 0048).
+  So `allow run_command(find)` does not allow `find . ${X:--exec} sh -c id
+  \;`. An `except` holds only for what it names as written: `cargo test
+  $FILTER` is the exception `cargo test`, `cargo $X` is not.
 - Order matters only among words, not among rules: a more specific `allow`
   never beats a broader `deny` or `ask`. To allow `cargo` except
   `cargo publish`, deny or ask for `cargo publish`, or use `except`.
@@ -437,11 +454,14 @@ the user.` `builtin_except` lifts it for a path, e.g.
 
 `ask` rules for `run_command` cover options whose purpose is to run another
 command, so that `allow run_command(find)` (which "always" proposes for
-`find . -name x`) does not allow `find . -exec sh -c '…' ;`:
+`find . -name x`) does not allow `find . -exec sh -c '…' ;`, and the
+options of `find` that write a file the rules do not see (`find . -fprintf
+.git/config …` would get past the `.git` rule and the workspace boundary;
+RFC 0048):
 
 | Command | Patterns |
 |---------|----------|
-| `find` | `find ** -exec`, `find ** -execdir`, `find ** -ok`, `find ** -okdir` |
+| `find` | `find ** -exec`, `find ** -execdir`, `find ** -ok`, `find ** -okdir`, `find ** -fprint*`, `find ** -fls` |
 | `git` | `git ** -c`, `git ** --config-env*`, `git config`, `git ** --upload-pack*`, `git ** --receive-pack*`, `git rebase ** --exec*`, `git rebase ** -x` |
 | `rg` | `rg ** --pre*` |
 | `tar` | `tar ** --to-command*`, `tar ** --use-compress-program*`, `tar ** -I`, `tar ** --checkpoint-action*` |

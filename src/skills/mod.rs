@@ -210,7 +210,9 @@ pub fn change_text(added: &[Active], removed: &[String]) -> String {
     format!("skills: {}", parts.join(", "))
 }
 
-/// The directories to search, highest priority first.
+/// The directories to search, highest priority first: configured, the
+/// user's, then the workspace's, so that a repository cannot replace a
+/// skill of the user by one of the same name (RFC 0048).
 pub fn search_dirs(
     config: &Skills,
     workspace: &Path,
@@ -227,12 +229,6 @@ pub fn search_dirs(
         .collect();
     if !config.default_dirs {
         return dirs;
-    }
-    for sub in [".codeagent", ".opencode", ".claude", ".agents"] {
-        dirs.push(SearchDir {
-            path: workspace.join(sub).join("skills"),
-            source: Source::Project,
-        });
     }
     let config_home = xdg_config_home
         .filter(|p| p.is_absolute())
@@ -253,6 +249,12 @@ pub fn search_dirs(
                 source: Source::User,
             });
         }
+    }
+    for sub in [".codeagent", ".opencode", ".claude", ".agents"] {
+        dirs.push(SearchDir {
+            path: workspace.join(sub).join("skills"),
+            source: Source::Project,
+        });
     }
     dirs
 }
@@ -305,7 +307,9 @@ pub fn find(
         );
         for (dir_name, dir) in subdirs {
             let file = dir.join("SKILL.md");
-            let bytes = match fs::read(&file) {
+            // A file of the repository: bounded, and only a regular file
+            // (RFC 0048); `parse` reports one that is too large.
+            let bytes = match crate::files::read_regular(&file, parse::MAX_FILE) {
                 Ok(bytes) => bytes,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => {
