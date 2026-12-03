@@ -142,7 +142,7 @@ that can read the settings, which the pipeline's does not):
 | Setting | Value | Finding |
 |---------|-------|---------|
 | Ruleset on tags `v*` | Only the maintainer may create, update or delete them. | 1 |
-| Ruleset on `main` | No force pushes, no deletion; required checks `check`, `test`, `crate`, `audit` **(proposal: without required pull requests, so a single maintainer can still push)**. | 1 |
+| Ruleset on `main` | No force pushes, no deletion (decided: no required checks; see "Decisions"). | 1 |
 | Environment `crates-io` | Required reviewer: the maintainer; deployment rule: tags `v*`; admins cannot bypass. | 1 |
 | Environment `live` | Created before the key; required reviewer; deployment rule: branch `main`. | 4 |
 | Actions | SHA pinning required. | 5 |
@@ -241,12 +241,13 @@ condition "without secrets".
 Built with the proposed answers (2026-12-03):
 
 1. `crates-io` gets a required reviewer.
-2. The ruleset on `main` requires the checks, blocks force pushes and
-   deletion, and requires no pull requests.
+2. The ruleset on `main` blocks force pushes and deletion only. Required
+   checks were dropped when the settings were applied: they would also
+   reject a direct push whose commit has not passed them yet, and the
+   maintainer pushes to `main` directly.
 3. The GitLab mirror stays, hardened.
-4. The settings are changed by hand from the checklist in `readme.md`,
-   "Release"; `ci/settings.sh` checks them. Findings 1 (the settings
-   part), 4 and 8 stay open in `spec/security.md` until they are set.
+4. The settings were applied through `gh api` on 2026-12-03, at the
+   maintainer's request; `ci/settings.sh` checks them.
 5. The GitLab images keep their tags.
 
 Changed while building:

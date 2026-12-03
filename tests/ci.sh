@@ -226,7 +226,7 @@ gh_stub() {
 case "\$2" in
     repos/o/r/rulesets) echo 7 ;;
     repos/o/r/rulesets/7) echo "$1" ;;
-    repos/o/r/rules/branches/main) echo "deletion,non_fast_forward,required_status_checks" ;;
+    repos/o/r/rules/branches/main) echo "deletion,non_fast_forward" ;;
     repos/o/r/environments/crates-io) echo "false true required_reviewers" ;;
     repos/o/r/environments/crates-io/deployment-branch-policies) echo "tag:v*" ;;
     repos/o/r/environments/live) echo "false true required_reviewers" ;;

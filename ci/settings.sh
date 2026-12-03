@@ -47,13 +47,14 @@ if [ "$tags" = yes ]; then pass "tags v*: only you create, move or delete them";
     differs "tags v*: no active tag ruleset restricts creation, update and deletion of refs/tags/v*"
 fi
 
-# main: required checks, no force push, no deletion.
+# main: no force push, no deletion. Checks are not required, so the
+# maintainer can push directly (RFC 0049, "Decisions").
 types=$(api rules/branches/main '[.[].type] | join(",")')
 missing=""
-for rule in required_status_checks non_fast_forward deletion; do
+for rule in non_fast_forward deletion; do
     has "$types" "$rule" || missing="$missing $rule"
 done
-if [ -z "$missing" ]; then pass "main: required checks, no force push, no deletion"; else
+if [ -z "$missing" ]; then pass "main: no force push, no deletion"; else
     differs "main: rules missing:$missing"
 fi
 

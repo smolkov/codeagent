@@ -775,7 +775,7 @@ and prints one line each; it changes nothing.
 | Setting | Value |
 |---------|-------|
 | Ruleset on tags | Target tags `refs/tags/v*`, active; restrict creations, updates and deletions; only you in the bypass list. |
-| Ruleset on `main` | Active; require status checks `check`, `test`, `crate`, `audit`; block force pushes; restrict deletions. No required pull requests, so you can still push. |
+| Ruleset on `main` | Active; block force pushes; restrict deletions. No required checks or pull requests, so you can still push directly. |
 | Environment `crates-io` | Required reviewer: you; admins cannot bypass; deployment branches and tags: selected, tag `v*`. Every publish then waits for your approval in the browser, which a stolen push credential or a coding agent cannot give. |
 | Environment `live` | Created before the `ANTHROPIC_API_KEY` secret is added to it; required reviewer: you; deployment branch `main`. |
 | Actions, general | Require actions to be pinned to a full-length commit SHA. |

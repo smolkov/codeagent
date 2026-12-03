@@ -142,14 +142,14 @@ Reviews of the code against this model. Each finding names its place.
 | 0035 | 9 | open | Commands were not limited once they ran. | addressed: opt-in sandbox (Linux) |
 | 0036 | 1 | high | The draft of RFC 0036 searched the workspace's agent files before the user's and let a repository `build.md` replace the built-in agent: a cloned repository would have put its text, trusted as the user's, into every new session of the workspace, and replaced a user agent of the same name. | closed before it was built: the workspace's agents come last |
 | 0036 | 2 | medium | `codeagent skills` and `/skills` of `codeagent chat` printed a repository skill's name, description and warnings with their escape sequences: an OSC 52 sequence in a description wrote the clipboard. | closed: cleaned for the terminal |
-| 0049 | 1 | medium | Any `v*` tag on any commit released and published: no tag protection, `main` unprotected, the `crates-io` environment without reviewer, ref rule or bypass limit. Whoever held the maintainer's push credentials published unreviewed code. | closed in the files: release only from `main`; the settings are listed in `readme.md` and checked by `ci/settings.sh` |
+| 0049 | 1 | medium | Any `v*` tag on any commit released and published: no tag protection, `main` unprotected, the `crates-io` environment without reviewer, ref rule or bypass limit. Whoever held the maintainer's push credentials published unreviewed code. | closed: release only from `main`; tag ruleset, `crates-io` reviewer without bypass, set and checked by `ci/settings.sh` |
 | 0049 | 2 | medium | `cargo publish` built the crate while `CARGO_REGISTRY_TOKEN` was set: every dependency's build script and procedural macro could read it (verified with a `build.rs`). | closed: `--no-verify`; `ci/crate.sh` builds and tests the packed crate before |
 | 0049 | 3 | low | The live tests' provider key was in the job's environment while dependencies compiled; a build script that asks to rerun on that variable would also see it in a second `cargo test`. | closed: `ci/live.sh` builds without the keys and runs the binary without cargo |
-| 0049 | 4 | low | The `live` environment did not exist, so the first run creates it unprotected, from any branch. | open until the maintainer creates it (`readme.md`, "Release") |
-| 0049 | 5 | low | Pinning actions by commit was not enforced. | closed in the files: `ci/workflows.sh`; the setting is listed and checked |
+| 0049 | 4 | low | The `live` environment did not exist, so the first run creates it unprotected, from any branch. | closed: created with a reviewer, `main` only |
+| 0049 | 5 | low | Pinning actions by commit was not enforced. | closed: `ci/workflows.sh` and the repository setting |
 | 0049 | 6 | low | Checkouts kept the job token in `.git/config`, in the release job with write access. | closed: `persist-credentials: false` |
 | 0049 | 7 | low | GitLab release builds restored `target/` from the cache. | closed: no cache in jobs with artifacts |
-| 0049 | 8 | low | Dependabot security alerts and updates were off. | open until the maintainer turns them on |
+| 0049 | 8 | low | Dependabot security alerts and updates were off. | closed: on |
 | 0037 | 1 | medium | A release did not wait for the dependency audit. | closed: audit gates the release |
 | 0037 | 2 | medium | On GitHub, a push to `main` was audited only on the next Monday. | closed: every push, and daily |
 | 0037 | 3 | low | No local audit command. | closed: `ci/audit.sh`, `AGENTS.md` |

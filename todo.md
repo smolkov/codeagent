@@ -504,8 +504,8 @@ Milestones and their order: the "Next milestones" part below.
 - [x] Live tests built without the keys, run without cargo (`ci/live.sh`);
       checkouts without the token; no cache in GitLab jobs with artifacts.
 - [x] `ci/workflows.sh` in `ci/check.sh`; `ci/settings.sh`.
-- [ ] Set the GitHub settings of `readme.md`, "Release" (tag ruleset,
+- [x] Set the GitHub settings of `readme.md`, "Release" (tag ruleset,
       `main` ruleset, `crates-io` reviewer and tag rule, `live`
-      environment, SHA pinning, Dependabot security updates); then
+      environment, SHA pinning, Dependabot security updates);
       `sh ci/settings.sh` shows every line `ok`.
 - [ ] Once, on a fork: a tag on a side branch stops in the `version` job.
