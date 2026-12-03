@@ -7,6 +7,8 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
+- `pin-project-lite` 0.2.17 was yanked from crates.io; updated to 0.2.19,
+  so the dependency audit passes again.
 - Pipelines (RFC 0049): a release is built only from a commit of `main`;
   `cargo publish` no longer compiles while it holds the crates.io token;
   the live tests are built without the provider keys and run without
