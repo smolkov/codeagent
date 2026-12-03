@@ -78,6 +78,9 @@ async fn reads_give_only_new_output_and_wait() {
     f.env.jobs.stop_all().await;
 }
 
+/// Independent of the runner's speed: the read comes once the job has
+/// taken in all output, so the count of bytes left out is exact (a slow
+/// macOS runner read mid-stream before).
 #[tokio::test]
 async fn only_the_last_mib_is_kept() {
     let f = Fixture::new();
@@ -86,7 +89,26 @@ async fn only_the_last_mib_is_kept() {
         "sleep 2.5; head -c 3000000 /dev/zero | tr '\\0' x; echo; sleep 30",
     )
     .await;
-    let out = read(&f, "bg1", false, 10).await;
+    // 3 000 000 `x` and the newline.
+    let total = 3_000_001;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while f
+        .env
+        .jobs
+        .infos()
+        .iter()
+        .find(|j| j.id == "bg1")
+        .map(|j| j.bytes)
+        != Some(total)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the output never ended: {:?}",
+            f.env.jobs.infos()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let out = read(&f, "bg1", false, 0).await;
     let first = out.text.lines().next().unwrap_or_default();
     assert!(
         first.starts_with("… 1 951 425 bytes left out since the last read"),
