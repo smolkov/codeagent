@@ -7,14 +7,7 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
-- `pin-project-lite` 0.2.17 was yanked from crates.io; updated to 0.2.19,
-  so the dependency audit passes again.
-- Pipelines (RFC 0049): a release is built only from a commit of `main`;
-  `cargo publish` no longer compiles while it holds the crates.io token;
-  the live tests are built without the provider keys and run without
-  cargo; checkouts drop the job token; GitLab release builds use no cache.
-  `ci/workflows.sh` (part of `ci/check.sh`) keeps the pipeline files so,
-  and `ci/settings.sh` checks the GitHub settings that guard a release.
+## 1.1.0 - 2026-12-03
 
 - Agents (RFC 0036): a session runs an agent, a role with its own
   instructions, model, temperature, step limit and permission rules.
@@ -30,11 +23,18 @@ notes are taken from that section by `ci/notes.sh`.
   cannot replace `build` or one of your agents. The session row and the
   session list show the agent, and `codeagent ls` has an `AGENT` column.
   Protocol version 17.
+- `pin-project-lite` 0.2.17 was yanked from crates.io; updated to 0.2.19,
+  so the dependency audit passes again.
+- Pipelines (RFC 0049): a release is built only from a commit of `main`;
+  `cargo publish` no longer compiles while it holds the crates.io token;
+  the live tests are built without the provider keys and run without
+  cargo; checkouts drop the job token; GitLab release builds use no cache.
+  `ci/workflows.sh` (part of `ci/check.sh`) keeps the pipeline files so,
+  and `ci/settings.sh` checks the GitHub settings that guard a release.
 - `codeagent skills` and `/skills` in `codeagent chat` remove escape
   sequences from skill names and descriptions (security review of
   RFC 0036).
 - The spec of `codeagent chat` moved to `spec/command-chat.md`.
-
 - A busy provider is retried longer: rate limits and overload wait 5, 10,
   20 s between retries instead of 1, 2, 4 s, and the last error says to
   try again later or raise `max_retries`. Mistral's error answers read as
