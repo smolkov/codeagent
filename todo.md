@@ -497,3 +497,15 @@ Milestones and their order: the "Next milestones" part below.
       the aarch64 binary from `cargo auditable zigbuild` has `.dep-v0`
       (a native release binary passing `cargo audit bin` is checked).
 - [ ] Review `RUSTSEC-2025-0141` (bincode via syntect) by 2027-02-15.
+
+## Pipeline hardening (RFC 0049)
+
+- [x] Release only from `main`; `cargo publish --no-verify`.
+- [x] Live tests built without the keys, run without cargo (`ci/live.sh`);
+      checkouts without the token; no cache in GitLab jobs with artifacts.
+- [x] `ci/workflows.sh` in `ci/check.sh`; `ci/settings.sh`.
+- [ ] Set the GitHub settings of `readme.md`, "Release" (tag ruleset,
+      `main` ruleset, `crates-io` reviewer and tag rule, `live`
+      environment, SHA pinning, Dependabot security updates); then
+      `sh ci/settings.sh` shows every line `ok`.
+- [ ] Once, on a fork: a tag on a side branch stops in the `version` job.

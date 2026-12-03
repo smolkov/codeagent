@@ -60,7 +60,10 @@ locally too:
 
 | Script | Does |
 |--------|------|
-| `ci/check.sh` | `cargo fmt --check`, `clippy -D warnings`. |
+| `ci/check.sh` | `cargo fmt --check`, `clippy -D warnings`, and `ci/workflows.sh`. |
+| `ci/workflows.sh` | The pipeline files keep their hardening: actions pinned by commit, checkouts without the token, secrets only on steps, `cargo publish --no-verify`, no cache in GitLab jobs with artifacts. |
+| `ci/settings.sh` | Checks the GitHub settings that guard a release, read-only (needs `gh`); see [Release](#release). |
+| `ci/live.sh build`, `ci/live.sh run` | The live tests against real APIs: built without the keys, run without cargo. |
 | `ci/test.sh` | `cargo test`, and the tests of the scripts. |
 | `ci/crate.sh [--allow-dirty]` | Packs the crate as crates.io gets it; builds and tests it. |
 | `ci/build.sh TARGET` | Release build; Linux targets are musl and checked static. Needs `musl-tools`, or `cargo-zigbuild` for another architecture. |
@@ -736,8 +739,10 @@ A tag `vX.Y.Z` releases; the pipelines do the rest (RFC 0020):
    `## X.Y.Z - YYYY-MM-DD`.
 2. Set `version = "X.Y.Z"` in `Cargo.toml`, run `cargo build` (updates
    `Cargo.lock`), and commit.
-3. `git tag -a vX.Y.Z -m vX.Y.Z`, then push the commit and the tag, to
-   GitHub and to the GitLab mirror.
+3. Push the commit to `main`, then `git tag -a vX.Y.Z -m vX.Y.Z` and push
+   the tag, to GitHub and to the GitLab mirror. A tag on a commit that is
+   not on `main` releases nothing: the `version` job stops
+   (`ci/version.sh on-main`).
 4. GitHub audits the dependencies (nothing is built while an advisory
    is open, `ci/audit.sh`), checks, builds all targets (with `cargo
    auditable`), packs, tests the Debian packages,
@@ -760,6 +765,21 @@ crates.io, once:
   you). Then set the repository variable `CRATES_IO` to `true`
   (`gh variable set CRATES_IO --body true`); until then the release skips
   crates.io. Later releases publish without a stored token.
+- `cargo publish` runs with `--no-verify`: the `check` job already built
+  and tested the packed crate, and no dependency's build code runs while
+  the token exists.
+
+Settings that guard a release (RFC 0049). `sh ci/settings.sh` checks them
+and prints one line each; it changes nothing.
+
+| Setting | Value |
+|---------|-------|
+| Ruleset on tags | Target tags `refs/tags/v*`, active; restrict creations, updates and deletions; only you in the bypass list. |
+| Ruleset on `main` | Active; require status checks `check`, `test`, `crate`, `audit`; block force pushes; restrict deletions. No required pull requests, so you can still push. |
+| Environment `crates-io` | Required reviewer: you; admins cannot bypass; deployment branches and tags: selected, tag `v*`. Every publish then waits for your approval in the browser, which a stolen push credential or a coding agent cannot give. |
+| Environment `live` | Created before the `ANTHROPIC_API_KEY` secret is added to it; required reviewer: you; deployment branch `main`. |
+| Actions, general | Require actions to be pinned to a full-length commit SHA. |
+| Advanced security | Dependabot alerts and security updates on. |
 
 ## Specification
 

@@ -167,6 +167,91 @@ sed 's/cargo-deny@[0-9.]*/cargo-deny@0.0.1/' .github/workflows/ci.yml >"$tmp/wor
 refuse "a workflow with another cargo-deny" "uses cargo-deny@0.0.1" \
     env CODEAGENT_WORKFLOWS="$tmp/workflows" sh ci/version.sh tools
 
+# The pipeline files keep their hardening (RFC 0049).
+expect "the repository's pipeline files" "" sh ci/workflows.sh
+pipeline() {
+    rm -rf "$tmp/wf" && mkdir -p "$tmp/wf"
+    cp .github/workflows/*.yml "$tmp/wf/"
+    cp .gitlab-ci.yml "$tmp/gitlab.yml"
+}
+pipeline
+sed 's|actions/checkout@[0-9a-f]*|actions/checkout@v7|' .github/workflows/ci.yml >"$tmp/wf/ci.yml"
+refuse "an action pinned by tag" "ci.yml:" sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+refuse "an action pinned by tag, named" "not pinned by commit: actions/checkout@v7" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+pipeline
+sed '/persist-credentials: false/d' .github/workflows/ci.yml >"$tmp/wf/ci.yml"
+refuse "a checkout that keeps the token" "actions/checkout keeps the token" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+pipeline
+printf 'on: [push]\njobs:\n  j:\n    runs-on: x\n    env:\n      KEY: ${{ secrets.KEY }}\n    steps:\n      - run: echo\n' >"$tmp/wf/j.yml"
+refuse "a secret in a job's env" "j.yml:6: a secret in the env: of a job" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+pipeline
+printf 'on: [push]\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: echo\n        env:\n          KEY: ${{ secrets.KEY }}\n' >"$tmp/wf/j.yml"
+expect "a secret in a step's env" "" sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+printf 'on:\n  pull_request_target:\njobs: {}\n' >"$tmp/wf/j.yml"
+refuse "pull_request_target" "j.yml:2: runs on pull_request_target" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+pipeline
+sed 's/cargo publish --locked --no-verify/cargo publish --locked/' .github/workflows/release.yml >"$tmp/wf/release.yml"
+refuse "cargo publish that compiles" "cargo publish compiles while it holds the token" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+pipeline
+awk '/^build:aarch64:/ { job = 1 } job && /^  cache: \[\]$/ { job = 0; next } { print }' \
+    .gitlab-ci.yml >"$tmp/gitlab.yml"
+refuse "a GitLab job with artifacts and a cache" "job build:aarch64 has artifacts: and restores a cache" \
+    sh ci/workflows.sh "$tmp/wf" "$tmp/gitlab.yml"
+
+# A release is built only from a commit of main (RFC 0049).
+repo="$tmp/repo"
+git init -q -b main "$repo/origin"
+git -C "$repo/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+git clone -q "$repo/origin" "$repo/clone"
+git -C "$repo/clone" switch -q -c side
+git -C "$repo/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m side
+on_main=$(git -C "$repo/clone" rev-parse main)
+side=$(git -C "$repo/clone" rev-parse side)
+expect "a commit of main" "" env CODEAGENT_REPO="$repo/clone" sh ci/version.sh on-main "$on_main"
+refuse "a commit outside main" "is not on main: a release is built only from a commit of main" \
+    env CODEAGENT_REPO="$repo/clone" sh ci/version.sh on-main "$side"
+refuse "another branch not fetched" "origin/trunk is not fetched" \
+    env CODEAGENT_REPO="$repo/clone" sh ci/version.sh on-main "$on_main" trunk
+
+# The settings check reads the answers of `gh api` (RFC 0049); a stub gives
+# them, already filtered as the check's --jq asks.
+gh_stub() {
+    cat >"$tmp/gh" <<STUB
+#!/bin/sh
+case "\$2" in
+    repos/o/r/rulesets) echo 7 ;;
+    repos/o/r/rulesets/7) echo "$1" ;;
+    repos/o/r/rules/branches/main) echo "deletion,non_fast_forward,required_status_checks" ;;
+    repos/o/r/environments/crates-io) echo "false true required_reviewers" ;;
+    repos/o/r/environments/crates-io/deployment-branch-policies) echo "tag:v*" ;;
+    repos/o/r/environments/live) echo "false true required_reviewers" ;;
+    repos/o/r/environments/live/deployment-branch-policies) echo "branch:main" ;;
+    repos/o/r/actions/permissions) echo true ;;
+    repos/o/r) echo enabled ;;
+    *) echo '{"message":"Not Found"}'; exit 1 ;;
+esac
+STUB
+    chmod +x "$tmp/gh"
+}
+gh_stub "refs/tags/v* creation,update,deletion"
+if out=$(env CODEAGENT_GH="$tmp/gh" sh ci/settings.sh o/r 2>&1); then
+    if printf '%s\n' "$out" | grep -q FAIL; then bad "settings all set: $out"; else ok "settings all set"; fi
+else
+    bad "settings all set: failed: $out"
+fi
+gh_stub "refs/heads/* creation,update,deletion"
+refuse "settings without a tag ruleset" "differ from readme.md" env CODEAGENT_GH="$tmp/gh" sh ci/settings.sh o/r
+if env CODEAGENT_GH="$tmp/gh" sh ci/settings.sh o/r 2>/dev/null | grep -q '^FAIL tags v\*'; then
+    ok "settings name the tag ruleset"
+else
+    bad "settings name the tag ruleset"
+fi
+
 if [ "$failures" -gt 0 ]; then
     echo "$failures ci script tests failed" >&2
     exit 1

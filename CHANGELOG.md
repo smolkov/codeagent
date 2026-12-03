@@ -7,6 +7,13 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
+- Pipelines (RFC 0049): a release is built only from a commit of `main`;
+  `cargo publish` no longer compiles while it holds the crates.io token;
+  the live tests are built without the provider keys and run without
+  cargo; checkouts drop the job token; GitLab release builds use no cache.
+  `ci/workflows.sh` (part of `ci/check.sh`) keeps the pipeline files so,
+  and `ci/settings.sh` checks the GitHub settings that guard a release.
+
 - Agents (RFC 0036): a session runs an agent, a role with its own
   instructions, model, temperature, step limit and permission rules.
   OpenCode's agent files work unchanged (`~/.config/opencode/agents`,

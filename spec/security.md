@@ -2,7 +2,7 @@
 
 What `codeagent` protects, from whom, and how. One place for the threat
 model, so that a new feature can be checked against it. Decided in RFC 0010,
-RFC 0035, RFC 0037 (dependencies) and RFC 0048; RFC 0030 (secrets) and
+RFC 0035, RFC 0037 (dependencies), RFC 0048 and RFC 0049 (pipelines); RFC 0030 (secrets) and
 RFC 0023 (skills) add guards.
 
 ## Assets
@@ -52,7 +52,8 @@ run_command(*)`, `--yes` in an untrusted repository).
 | A later web UI | Only through a bridge the user starts and authenticates | Same protocol and same answer checks as any client (see [`sessions.md`](sessions.md), "Clients"). |
 | Provider APIs | For their answers only | HTTPS (or a local address the user configured); keys only to the provider they belong to; redirects are not followed ([`providers.md`](providers.md), "Adapters"). |
 | Crates (at run time and at build time) | Partly: reviewed when added (an RFC for each new crate), not per update | `cargo deny` against the RustSec database on every push and pull request, daily, and before every release ([Dependency advisories](#dependency-advisories)); crates.io only; `--locked` everywhere. |
-| Toolchain and CI tools | Partly | Pinned versions: the toolchain in `rust-toolchain.toml`, cargo tools in `ci/common.sh` and the pipelines (`ci/version.sh` checks they agree), installed `--locked`; Zig by checksum; actions pinned by commit. |
+| Toolchain and CI tools | Partly | Pinned versions: the toolchain in `rust-toolchain.toml`, cargo tools in `ci/common.sh` and the pipelines (`ci/version.sh` checks they agree), installed `--locked`; Zig by checksum; actions pinned by commit, which `ci/workflows.sh` (run by `ci/check.sh`) and the repository setting both enforce. |
+| The pipelines | Only the maintainer may start a release | A release is built only from a commit of `main` (`ci/version.sh on-main`), and only a tag `v*` the maintainer may create (tag ruleset). Publishing to crates.io waits for the maintainer's approval in the `crates-io` environment, which admins cannot bypass. No step compiles dependency code while it holds a publish token or a provider key: `cargo publish --no-verify`, and the live tests are built without the keys and run without cargo (`ci/live.sh`). Secrets only on steps, checkouts without the token, no `pull_request_target`, no cache in release builds; `ci/workflows.sh` keeps the files so, and `ci/settings.sh` checks the settings (RFC 0049). |
 | Released files | — | Build attestations; the dependency list in each binary (`cargo auditable`), so `cargo audit bin` checks an installed `codeagent` against today's advisories. |
 
 Answers are checked by the server, not by the client: a client can only pick
@@ -68,7 +69,7 @@ call. A buggy client can therefore not allow more than the user chose.
 | Commands that run code by their nature (`make`, `npm run`, interpreters, `awk` with `system`, `sed` with `e`) do whatever the code says. | A rule that allows them allows that; the built-in asks cover only options whose purpose is to run another command. |
 | Joined short options (`tar -xIzstd`) and globs (`cat .e*`, `find . -ex?c`) are not matched by the built-in rules. | Only plain words are matched; a glob is a file name pattern, so it needs a file of that name; words built at run time ask (RFC 0048); the sandbox is the full answer. |
 | `--yes` answers every `ask`, the built-in ones too. | That is what `--yes` means; `deny` rules and the workspace boundary still hold. |
-| A crate update is not read line by line, and its build-time code runs on the build machine and in CI with their rights. | Vetting every update (`cargo vet`) is more than a one-maintainer project can do; the audit, `--locked` builds and the RFC for each new crate bound it. |
+| A crate update is not read line by line, and its build-time code runs on the build machine and in CI with their rights; in CI, never while a publish token or a provider key is set (RFC 0049). | Vetting every update (`cargo vet`) is more than a one-maintainer project can do; the audit, `--locked` builds and the RFC for each new crate bound it. |
 | A vulnerability is only seen once RustSec publishes it. | The database is the source; the audit runs daily. |
 | An active skill's or agent's instructions are trusted as the user's. | The user turns them on; the boxes show where they come from. |
 | A background command outside the sandbox keeps running when the server is killed without stopping its sessions (`SIGKILL`, a crash). | A parent-death signal would need `unsafe` in the child, which the crate forbids; in the sandbox `bwrap --die-with-parent` ends it, and a normal stop ends every background command. |
@@ -141,6 +142,14 @@ Reviews of the code against this model. Each finding names its place.
 | 0035 | 9 | open | Commands were not limited once they ran. | addressed: opt-in sandbox (Linux) |
 | 0036 | 1 | high | The draft of RFC 0036 searched the workspace's agent files before the user's and let a repository `build.md` replace the built-in agent: a cloned repository would have put its text, trusted as the user's, into every new session of the workspace, and replaced a user agent of the same name. | closed before it was built: the workspace's agents come last |
 | 0036 | 2 | medium | `codeagent skills` and `/skills` of `codeagent chat` printed a repository skill's name, description and warnings with their escape sequences: an OSC 52 sequence in a description wrote the clipboard. | closed: cleaned for the terminal |
+| 0049 | 1 | medium | Any `v*` tag on any commit released and published: no tag protection, `main` unprotected, the `crates-io` environment without reviewer, ref rule or bypass limit. Whoever held the maintainer's push credentials published unreviewed code. | closed in the files: release only from `main`; the settings are listed in `readme.md` and checked by `ci/settings.sh` |
+| 0049 | 2 | medium | `cargo publish` built the crate while `CARGO_REGISTRY_TOKEN` was set: every dependency's build script and procedural macro could read it (verified with a `build.rs`). | closed: `--no-verify`; `ci/crate.sh` builds and tests the packed crate before |
+| 0049 | 3 | low | The live tests' provider key was in the job's environment while dependencies compiled; a build script that asks to rerun on that variable would also see it in a second `cargo test`. | closed: `ci/live.sh` builds without the keys and runs the binary without cargo |
+| 0049 | 4 | low | The `live` environment did not exist, so the first run creates it unprotected, from any branch. | open until the maintainer creates it (`readme.md`, "Release") |
+| 0049 | 5 | low | Pinning actions by commit was not enforced. | closed in the files: `ci/workflows.sh`; the setting is listed and checked |
+| 0049 | 6 | low | Checkouts kept the job token in `.git/config`, in the release job with write access. | closed: `persist-credentials: false` |
+| 0049 | 7 | low | GitLab release builds restored `target/` from the cache. | closed: no cache in jobs with artifacts |
+| 0049 | 8 | low | Dependabot security alerts and updates were off. | open until the maintainer turns them on |
 | 0037 | 1 | medium | A release did not wait for the dependency audit. | closed: audit gates the release |
 | 0037 | 2 | medium | On GitHub, a push to `main` was audited only on the next Monday. | closed: every push, and daily |
 | 0037 | 3 | low | No local audit command. | closed: `ci/audit.sh`, `AGENTS.md` |
@@ -196,3 +205,12 @@ Checked and sound in RFC 0035: the socket directory, the scratch directory,
 the project file's limits, language servers, image names in bundles, the
 protocol's line limit and answer checks, TUI rendering, the never-crash
 lints, and skills.
+
+Checked and sound in RFC 0049 (pipelines and dependencies): `pull_request`,
+never `pull_request_target`, so fork pull requests get a read-only token
+and no secrets; default workflow permissions `read`; no attacker-controlled
+`${{ … }}` in `run:`; the release workflow uses no cache, and pull request
+caches are not restored on `main` or tags; artifacts move only within a
+run; all crates come from crates.io with checksums, with no git or path
+dependencies; no `build.rs` and no `.cargo/config` in the project;
+`deb-test` uploads nothing.

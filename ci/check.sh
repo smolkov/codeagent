@@ -7,6 +7,8 @@
 
 say "cargo fmt"
 cargo fmt --all -- --check
+say "pipeline files"
+sh "$(dirname -- "$0")/workflows.sh"
 say "environment reads"
 sh "$(dirname -- "$0")/env-check.sh"
 say "cargo clippy"

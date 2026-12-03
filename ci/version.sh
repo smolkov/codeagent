@@ -11,10 +11,13 @@
 #   ci/version.sh deb VERSION prints the Debian version of VERSION
 #   ci/version.sh prerelease VERSION
 #                             exits 0 when VERSION is a pre-release
+#   ci/version.sh on-main COMMIT [BRANCH]
+#                             COMMIT is on origin/BRANCH (default main):
+#                             a release is built only from it (RFC 0049)
 
 . "$(dirname -- "$0")/common.sh"
 
-[ $# -ge 1 ] || fail "usage: ci/version.sh tag TAG | toolchain | tools | deb VERSION | prerelease VERSION"
+[ $# -ge 1 ] || fail "usage: ci/version.sh tag TAG | toolchain | tools | deb VERSION | prerelease VERSION | on-main COMMIT [BRANCH]"
 
 # Every version of tool $1 that the pipelines name equals $2: GitLab's
 # variable $3, and each `$1@VERSION` in the GitHub workflows.
@@ -54,6 +57,17 @@ case "$1" in
     prerelease)
         [ $# -eq 2 ] || fail "usage: ci/version.sh prerelease VERSION"
         case "$2" in *-*) exit 0 ;; *) exit 1 ;; esac
+        ;;
+    on-main)
+        [ $# -ge 2 ] && [ $# -le 3 ] || fail "usage: ci/version.sh on-main COMMIT [BRANCH]"
+        branch=${3:-main}
+        # CODEAGENT_REPO: another repository, for tests.
+        repo=${CODEAGENT_REPO:-.}
+        git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null \
+            || fail "origin/$branch is not fetched; fetch it before the check"
+        git -C "$repo" rev-parse --verify --quiet "$2^{commit}" >/dev/null || fail "$2 is not a commit"
+        git -C "$repo" merge-base --is-ancestor "$2" "refs/remotes/origin/$branch" \
+            || fail "$2 is not on $branch: a release is built only from a commit of $branch (RFC 0049)"
         ;;
     *) fail "unknown check $1" ;;
 esac
