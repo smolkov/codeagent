@@ -153,6 +153,18 @@ impl Runner {
         asker: &dyn Asker,
         cancel: &CancellationToken,
     ) -> (ToolOutput, CallState, Option<Stop>) {
+        // Not offered, but called anyway: the agent leaves it out.
+        if self.tools_off().contains(&call.name) {
+            let agent = self.agent.as_deref().map_or("", |a| a.chosen.name.as_str());
+            return (
+                ToolOutput::error(format!(
+                    "{} is not available: the agent {agent} does not use it",
+                    call.name
+                )),
+                CallState::Denied,
+                None,
+            );
+        }
         if call.name == ask_user::NAME {
             return self.ask_user(call, budget, events, asker, cancel).await;
         }

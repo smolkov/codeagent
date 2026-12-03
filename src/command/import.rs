@@ -32,14 +32,21 @@ impl Execute for Import {
             path,
             name: self.name.clone(),
         };
-        let (name, rules, skills, queued) = with_client(ctx, true, async |client| {
+        let (name, rules, skills, queued, agent_rules) = with_client(ctx, true, async |client| {
             match client.request(request).await? {
                 Payload::Imported {
                     session,
                     dropped_rules,
                     dropped_skills,
                     dropped_queued,
-                } => Ok((session.name, dropped_rules, dropped_skills, dropped_queued)),
+                    dropped_agent_rules,
+                } => Ok((
+                    session.name,
+                    dropped_rules,
+                    dropped_skills,
+                    dropped_queued,
+                    dropped_agent_rules,
+                )),
                 other => Err(unexpected(&other)),
             }
         })?;
@@ -62,6 +69,13 @@ impl Execute for Import {
             }
             n => crate::output::note(&format!(
                 "left out {n} queued messages (queued messages are not imported)"
+            )),
+        }
+        match agent_rules {
+            0 => {}
+            n => crate::output::note(&format!(
+                "left out {n} allow rule{} of the session's agent (an imported agent may only make permissions stricter)",
+                if n == 1 { "" } else { "s" }
             )),
         }
         write_stdout(&format!("{name}\n"))

@@ -70,14 +70,15 @@ impl Runner {
     ) -> EndReason {
         // Tools and system prompt are fixed for the turn, so its requests
         // share their start and the provider can cache it (RFC 0028).
-        self.apply_skills();
+        self.apply_changes();
+        let temperature = self.agent.as_deref().and_then(|a| a.chosen.temperature);
         let system = self.system.clone();
         let tools = self.tool_specs();
         loop {
             if cancel.is_cancelled() {
                 return EndReason::Cancelled;
             }
-            if budget.requests >= self.limits.max_requests
+            if budget.requests >= self.max_requests()
                 && let Some(stop) = self.limit(budget, events, asker, cancel).await
             {
                 return stop.reason();
@@ -95,7 +96,7 @@ impl Runner {
                 messages,
                 tools: tools.clone(),
                 max_output_tokens: model.max_output_tokens,
-                temperature: model.temperature,
+                temperature: temperature.or(model.temperature),
                 images,
             };
             let stream = provider.stream(request, cancel.child_token());
@@ -168,7 +169,7 @@ impl Runner {
         cancel: &CancellationToken,
     ) -> Option<Stop> {
         let limit = Limit {
-            max_requests: self.limits.max_requests,
+            max_requests: self.max_requests(),
             max_tool_calls: self.limits.max_tool_calls,
             requests: budget.requests,
             tool_calls: budget.tool_calls,

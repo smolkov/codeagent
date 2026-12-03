@@ -1,6 +1,7 @@
 //! The agent loop against a scripted provider, with tools in a temporary
 //! workspace: the fixture and the script helpers; the tests by topic.
 
+mod agents;
 mod ask_user;
 mod basic;
 mod cancel;

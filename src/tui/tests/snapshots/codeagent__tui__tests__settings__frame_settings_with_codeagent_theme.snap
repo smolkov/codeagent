@@ -25,4 +25,4 @@ theme: Enter opens the theme list; Left / Right step through the themes
 Enter change ─ Left/Right value ─ d default ─ s save ─ Esc close                
 ────────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach                                                  
-  project · ~/ws/project · anthropic/sonnet · 1/1 · 0/200k
+  project · ~/ws/project · build · anthropic/sonnet · 1/1 · 0/200k

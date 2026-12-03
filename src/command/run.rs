@@ -48,6 +48,10 @@ pub struct Run {
     /// them.
     #[arg(long = "skill", value_name = "NAME")]
     pub skills: Vec<String>,
+    /// The agent for the task. Default: `agents.default`.
+    /// `codeagent agents` lists them.
+    #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(complete::agents))]
+    pub agent: Option<String>,
     /// Print a report instead of the last answer: Markdown, or with
     /// `--report=json` one JSON object.
     #[arg(
@@ -123,6 +127,9 @@ impl Execute for Run {
         if !prepared.skills.is_empty() {
             agent.skills().set(prepared.skills);
         }
+        if let Some(applied) = prepared.agent {
+            agent.agent().set(Some(applied));
+        }
         let result = one_shot(agent, task.text, asker, prepared.unicode, report);
         if let Some(scratch) = scratch {
             self.end_scratch(&scratch);
@@ -181,6 +188,9 @@ struct Prepared {
     root: PathBuf,
     /// The skills of `--skill`, in the order given.
     skills: Vec<crate::skills::Active>,
+    /// The agent of `--agent` or `agents.default`; `None` for the plain
+    /// `build`.
+    agent: Option<crate::agents::Applied>,
     /// The workspace as shown: `~/ws/codeagent`.
     place: String,
     unicode: bool,
@@ -197,20 +207,31 @@ impl Run {
         for warning in &config.warnings {
             crate::output::note(warning);
         }
-        let model_ref = match &self.model {
-            Some(text) => config.resolve_model(text).map_err(Error::Usage)?,
-            None => config.default_model.clone(),
+        let root = workspace
+            .canonicalize()
+            .unwrap_or_else(|_| workspace.clone());
+        let chosen = self.agent(&config, &root, &options.env)?;
+        // `--model` wins over the agent's model.
+        let model_ref = match (&self.model, chosen.as_ref().and_then(|c| c.model.as_ref())) {
+            (Some(text), _) => config.resolve_model(text).map_err(Error::Usage)?,
+            (None, Some(text)) => config.resolve_model(text).map_err(Error::Usage)?,
+            (None, None) => config.default_model.clone(),
         };
         let Some((provider_config, model)) = config.model(&model_ref) else {
             return Err(Error::Usage(format!("unknown model `{model_ref}`")));
         };
         let provider = provider::from_config(provider_config, &ctx.startup)
             .map_err(|e| Error::Failed(format!("provider {}: {e}", provider_config.name)))?;
+        let applied = chosen.map(|chosen| {
+            let (applied, problems) =
+                crate::agents::Applied::new(chosen, options.env.home.as_deref());
+            for problem in problems {
+                crate::output::note(&crate::text::safe::terminal(&problem));
+            }
+            applied
+        });
         let mut skills = Vec::new();
         if !self.skills.is_empty() {
-            let root = workspace
-                .canonicalize()
-                .unwrap_or_else(|_| workspace.clone());
             let found = crate::skills::find_for(&config, &root, &options.env);
             for name in &self.skills {
                 let skill = found
@@ -278,7 +299,55 @@ impl Run {
             place,
             unicode,
             skills,
+            agent: applied,
         })
+    }
+
+    /// The agent of the run: `--agent`, which must exist, or
+    /// `agents.default`, with a notice when that cannot be set. `None` for
+    /// the plain built-in `build`, which changes nothing. A widening agent
+    /// says so on standard error.
+    fn agent(
+        &self,
+        config: &config::Config,
+        root: &std::path::Path,
+        env: &config::Environment,
+    ) -> Result<Option<crate::agents::Chosen>> {
+        let found = crate::agents::find_for(config, root, env);
+        let agent = match &self.agent {
+            Some(name) => found
+                .get(name)
+                .ok_or_else(|| Error::Usage(found.unknown(name)))?,
+            None => {
+                let (agent, warning) = found.default_agent(&config.agents);
+                if let Some(warning) = warning {
+                    crate::output::note(&crate::text::safe::terminal(&warning));
+                }
+                match agent {
+                    Some(agent) => agent,
+                    None => return Ok(None),
+                }
+            }
+        };
+        if agent.source == crate::agents::Source::BuiltIn && agent.name == config::DEFAULT_AGENT {
+            return Ok(None);
+        }
+        for warning in &agent.warnings {
+            crate::output::note(&format!(
+                "warning: {}",
+                crate::text::safe::terminal(warning)
+            ));
+        }
+        let chosen = agent.chosen();
+        let widening = chosen.widening();
+        if !widening.is_empty() {
+            crate::output::note(&crate::text::safe::terminal(&format!(
+                "agent {} widens permissions: {}",
+                chosen.name,
+                widening.join(", ")
+            )));
+        }
+        Ok(Some(chosen))
     }
 }
 

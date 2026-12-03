@@ -199,6 +199,14 @@ pub enum SessionEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removed: Vec<String>,
     },
+    /// The session's agent changed (RFC 0036); applies from the next
+    /// turn. Carries the agent as read from its file then, so that resume
+    /// and export keep it.
+    AgentChanged {
+        /// The agent before.
+        from: String,
+        agent: Box<crate::agents::Chosen>,
+    },
     /// The model's task list, whole; replaces the last one (RFC 0046).
     TodoChanged {
         items: Vec<crate::tools::todo::Task>,
@@ -269,6 +277,15 @@ pub fn active_skills(log: &[SessionEvent]) -> Vec<crate::skills::Active> {
         }
         _ => None,
     }))
+}
+
+/// The agent a session log leaves: the last `agent_changed`; `None` for
+/// `build`, also for a session of an older `codeagent`.
+pub fn current_agent(log: &[SessionEvent]) -> Option<crate::agents::Chosen> {
+    log.iter().rev().find_map(|event| match event {
+        SessionEvent::AgentChanged { agent, .. } => Some((**agent).clone()),
+        _ => None,
+    })
 }
 
 /// The task list a session log leaves: the last `todo_changed`.

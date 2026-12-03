@@ -248,7 +248,7 @@ fn sessions_through_the_server() {
     let out = env.run(&["ls"]);
     let ls = text(&out.stdout);
     assert!(ls.starts_with("s   "), "{ls}");
-    assert!(ls.contains("test/m  idle"), "{ls}");
+    assert!(ls.contains("test/m  build  idle"), "{ls}");
 
     let out = env.run(&["server"]);
     assert_eq!(code(&out), Some(1));
@@ -550,7 +550,7 @@ fn sessions_are_saved_and_resumed() {
     // A new server lists it as saved; chat resumes it with its history.
     let out = env.run(&["ls"]);
     assert!(
-        text(&out.stdout).contains("test/m  saved"),
+        text(&out.stdout).contains("test/m  build  saved"),
         "{}",
         text(&out.stdout)
     );
@@ -692,4 +692,56 @@ fn send_continue_goes_to_the_last_session_of_the_workspace() {
         );
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn sessions_with_agents() {
+    let port = model_server(vec![]);
+    let env = Env::new("agents", port);
+    let dir = env.root.join("config/opencode/agents");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("analyst.md"),
+        "---\ndescription: Reads legacy code.\n---\n\nAnalyse.\n",
+    )
+    .unwrap();
+
+    let out = env.run(&["new", "-d", "--agent", "nope"]);
+    assert_eq!(code(&out), Some(2));
+    assert_eq!(
+        text(&out.stderr),
+        "codeagent: unknown agent `nope`; found: analyst, build, plan\n"
+    );
+    assert!(env.sessions().is_empty());
+
+    let out = env.run(&["new", "-d", "--name", "a", "--agent", "analyst"]);
+    assert_eq!(code(&out), Some(0), "{}", text(&out.stderr));
+    assert_eq!(env.sessions()[0]["agent"], "analyst");
+    let out = env.run(&["ls"]);
+    assert!(
+        text(&out.stdout).contains("test/m  analyst  idle"),
+        "{}",
+        text(&out.stdout)
+    );
+
+    let mut chat = Live::start(&env, &["chat", "a"]);
+    chat.expect("agent: analyst (was build)");
+    chat.send("/agent");
+    chat.expect("  * analyst  primary");
+    chat.send("/agent plan");
+    chat.expect("agent: plan (was analyst)");
+    chat.send("/agent nope");
+    chat.expect("unknown agent `nope`");
+    chat.send("/agents running");
+    chat.expect("  NAME  AGENT  MODEL   STATE  NOW  TURN  TOKENS\n* a     plan   test/m  idle   -    -     0\n");
+    let (status, seen) = chat.finish();
+    assert_eq!(status, Some(0), "{seen}");
+    assert_eq!(env.sessions()[0]["agent"], "plan");
+
+    // `--agent` switches an existing session before attaching.
+    let chat = Live::start(&env, &["chat", "--agent", "build", "a"]);
+    chat.expect("agent: build (was plan)");
+    let (status, seen) = chat.finish();
+    assert_eq!(status, Some(0), "{seen}");
+    assert_eq!(env.sessions()[0]["agent"], "build");
 }

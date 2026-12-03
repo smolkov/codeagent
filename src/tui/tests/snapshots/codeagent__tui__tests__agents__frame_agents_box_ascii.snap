@@ -1,0 +1,29 @@
+---
+source: src/tui/tests/agents.rs
+assertion_line: 304
+expression: text
+---
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+-- Agent for "project" | Running -----------------------------------------------
+Filter:                                                                         
+                                                                                
+~/.config/opencode/agents (user)                                                
+  analyst    About analyst.                                                     
+built-in                                                                        
+> build      + current - About build.                                           
+  plan       About plan.                                                        
+.opencode/agents (project)                                                      
+  analyst    shadowed by ~/.config/opencode/agents/analyst.md                   
+  dev        About dev.                                                         
+  reviewer   subagent: not supported yet                                        
+build - built-in - model: session's (anthropic/sonnet) - tools: all - rules: ...
+! 1 warning: dev.md: allow rules of project agents are not used                 
+Enter select - Tab running - Esc cancel                                         
+--------------------------------------------------------------------------------
+  idle - /help - Ctrl-D detach                                                  
+  project - ~/ws/project - build - anthropic/sonnet - 1/1 - 0/200k

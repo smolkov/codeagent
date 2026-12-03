@@ -14,13 +14,15 @@ use crate::startup::Startup;
 use super::Context;
 
 /// The `new` request: `--model` or else this client's `CODEAGENT_MODEL`, which
-/// the server checks; `DIR` or the current directory.
+/// the server checks; `DIR` or the current directory; `--agent`, or the
+/// server takes `agents.default`.
 pub fn request(
     ctx: &Context,
     name: Option<String>,
     model: Option<String>,
     dir: Option<&Path>,
     skills: Vec<String>,
+    agent: Option<String>,
 ) -> Result<Request> {
     let model = model.or_else(|| ctx.startup.model.clone());
     Ok(Request::New {
@@ -28,6 +30,7 @@ pub fn request(
         name,
         model,
         skills,
+        agent,
     })
 }
 
@@ -70,13 +73,14 @@ pub fn last_session<'a>(sessions: &'a [SessionInfo], workspace: &Path) -> Option
 }
 
 /// The session `--continue` goes to: the last one of the workspace of the
-/// `new` request, with its model changed to `model` if given; without one,
-/// a new session from `request`, with a note.
+/// `new` request, switched to `agent` and then `model` if given; without
+/// one, a new session from `request`, with a note.
 pub async fn continue_session(
     client: &mut Client,
     startup: &Startup,
     request: Request,
     model: Option<String>,
+    agent: Option<String>,
 ) -> Result<String> {
     let Request::New { workspace, .. } = &request else {
         return Err(Error::Failed(
@@ -86,14 +90,7 @@ pub async fn continue_session(
     let sessions = client.list().await?;
     if let Some(session) = last_session(&sessions, workspace) {
         let name = session.name.clone();
-        if let Some(model) = model {
-            client
-                .request(Request::SetModel {
-                    session: name.clone(),
-                    model,
-                })
-                .await?;
-        }
+        switch(client, &name, model, agent).await?;
         return Ok(name);
     }
     note(&format!(
@@ -101,6 +98,49 @@ pub async fn continue_session(
         startup.tilde(workspace)
     ));
     Ok(create(client, request).await?.name)
+}
+
+/// Switches session `name` to `model` and `agent`. The model comes first,
+/// so a saved session whose model is gone can resume; a model given wins
+/// over the agent's (`spec/agents.md`, "Model and limits").
+pub async fn switch(
+    client: &mut Client,
+    name: &str,
+    model: Option<String>,
+    agent: Option<String>,
+) -> Result<()> {
+    let set_model = async |client: &mut Client, model: &str| {
+        client
+            .request(Request::SetModel {
+                session: name.to_owned(),
+                model: model.to_owned(),
+            })
+            .await
+    };
+    if let Some(model) = &model {
+        set_model(client, model).await?;
+    }
+    if let Some(agent) = agent {
+        let reply = client
+            .request(Request::SetAgent {
+                session: name.to_owned(),
+                name: agent.clone(),
+            })
+            .await?;
+        let has_model = match &reply {
+            Payload::Agents(info) => info
+                .agents
+                .iter()
+                .any(|a| a.name == agent && a.shadowed_by.is_none() && a.model.is_some()),
+            _ => false,
+        };
+        if let Some(model) = &model
+            && has_model
+        {
+            set_model(client, model).await?;
+        }
+    }
+    Ok(())
 }
 
 /// The session `codeagent send --continue` goes to; none is an error (exit `1`).
@@ -303,6 +343,8 @@ mod last_session_tests {
             question: None,
             usage: Default::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         }
     }
 

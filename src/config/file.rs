@@ -24,6 +24,7 @@ pub struct UserFile {
     pub themes: IndexMap<String, Spanned<ThemeFile>>,
     pub lsp: Option<Spanned<LspFile>>,
     pub skills: Option<SkillsFile>,
+    pub agents: Option<AgentsFile>,
     pub history: Option<HistoryFile>,
     pub session: Option<SessionFile>,
     pub secrets: Option<SecretsFile>,
@@ -98,6 +99,7 @@ pub struct ProjectFile {
     /// Only `enabled = false` and `start = "deny"`; checked by hand.
     pub lsp: Option<Spanned<toml::Value>>,
     pub skills: Option<Spanned<toml::Value>>,
+    pub agents: Option<Spanned<toml::Value>>,
     pub history: Option<Spanned<toml::Value>>,
     pub session: Option<Spanned<toml::Value>>,
     pub run_command: Option<Spanned<toml::Value>>,
@@ -105,6 +107,15 @@ pub struct ProjectFile {
     pub tools: Option<Spanned<toml::Value>>,
     /// Only `patterns` and `values_env`; checked by hand.
     pub secrets: Option<SecretsFile>,
+}
+
+/// `[agents]` (RFC 0036).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsFile {
+    pub dirs: Option<Vec<Spanned<String>>>,
+    pub default_dirs: Option<bool>,
+    pub default: Option<Spanned<String>>,
 }
 
 /// `[skills]` (RFC 0023).

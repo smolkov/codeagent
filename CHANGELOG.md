@@ -7,6 +7,25 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
+- Agents (RFC 0036): a session runs an agent, a role with its own
+  instructions, model, temperature, step limit and permission rules.
+  OpenCode's agent files work unchanged (`~/.config/opencode/agents`,
+  `.opencode/agents`, `[agents] dirs`); `build` (the default) and `plan`
+  (reads and plans, writes nothing) are built in. `/agent` opens a box with
+  the agents and, on its Running tab, every running session with its agent
+  and what it does now; `/agent NAME` and `Shift-Tab` in the input switch.
+  `codeagent agents` lists them; `new`, `run` and `chat` take `--agent`;
+  `[agents] default` picks the agent of new sessions. Only agents from your
+  own directories may allow more than the config files; a repository's
+  agents and those of imported sessions only tighten, and a repository
+  cannot replace `build` or one of your agents. The session row and the
+  session list show the agent, and `codeagent ls` has an `AGENT` column.
+  Protocol version 17.
+- `codeagent skills` and `/skills` in `codeagent chat` remove escape
+  sequences from skill names and descriptions (security review of
+  RFC 0036).
+- The spec of `codeagent chat` moved to `spec/command-chat.md`.
+
 - A busy provider is retried longer: rate limits and overload wait 5, 10,
   20 s between retries instead of 1, 2, 4 s, and the last error says to
   try again later or raise `max_retries`. Mistral's error answers read as

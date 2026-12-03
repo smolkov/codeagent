@@ -246,6 +246,7 @@ fn new_starts_on_the_default_model() {
             name: None,
             model: Some("anthropic/opus".into()),
             skills: Vec::new(),
+            agent: None,
         }]
     );
     assert!(app.picker.is_none());
@@ -277,6 +278,7 @@ fn new_with_a_name_and_another_model() {
             name: Some("spike".into()),
             model: Some("local/qwen".into()),
             skills: Vec::new(),
+            agent: None,
         }]
     );
     // Esc creates nothing.

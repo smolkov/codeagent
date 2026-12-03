@@ -75,6 +75,33 @@ impl SkillsHandle {
     }
 }
 
+/// The agent of a session (RFC 0036). The session changes it while a turn
+/// may run; the runner takes the change when the next turn starts. `None`:
+/// `build`, as a session without an agent.
+#[derive(Clone, Default)]
+pub struct AgentHandle(Arc<Mutex<(u64, Option<Arc<crate::agents::Applied>>)>>);
+
+impl AgentHandle {
+    pub fn set(&self, agent: Option<crate::agents::Applied>) {
+        let mut current = lock(&self.0);
+        current.0 += 1;
+        current.1 = agent.map(Arc::new);
+    }
+
+    pub fn get(&self) -> Option<Arc<crate::agents::Applied>> {
+        lock(&self.0).1.clone()
+    }
+
+    /// The agent, if it changed after version `seen`, with the new version.
+    pub(super) fn changed_since(
+        &self,
+        seen: u64,
+    ) -> Option<(u64, Option<Arc<crate::agents::Applied>>)> {
+        let current = lock(&self.0);
+        (current.0 != seen).then(|| (current.0, current.1.clone()))
+    }
+}
+
 /// Why the session cancels a turn, if not because of the user: the calls
 /// not run and the notice say so. Read once when the turn ends.
 #[derive(Clone, Default)]

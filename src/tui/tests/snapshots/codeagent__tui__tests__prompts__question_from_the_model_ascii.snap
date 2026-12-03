@@ -25,4 +25,4 @@ Which database should the cache use?
 Up Down choose - Enter next - Tab question - Esc skip - Ctrl-C cancel turn      
 --------------------------------------------------------------------------------
   asking - /help - Ctrl-D detach                                                
-  project - ~/ws/project - anthropic/sonnet - 1/1 - 0/200k
+  project - ~/ws/project - build - anthropic/sonnet - 1/1 - 0/200k

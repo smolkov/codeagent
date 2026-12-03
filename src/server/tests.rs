@@ -20,6 +20,7 @@ use crate::protocol::{
 use crate::provider::{Event, EventStream, ProviderError, Request as ProviderRequest, StopReason};
 use crate::session::Store;
 
+mod agents;
 mod background;
 mod connection;
 
@@ -278,6 +279,7 @@ async fn new_session(client: &mut Client, ws: &Path, name: Option<&str>) -> Sess
             name: name.map(str::to_owned),
             model: None,
             skills: Vec::new(),
+            agent: None,
         })
         .await
         .unwrap()
@@ -425,6 +427,7 @@ async fn names() {
             name: Some("one".into()),
             model: None,
             skills: Vec::new(),
+            agent: None,
         })
         .await;
     assert!(matches!(taken, Err(Error::Failed(m)) if m == "the name one is taken"));
@@ -434,6 +437,7 @@ async fn names() {
             name: Some("a b".into()),
             model: None,
             skills: Vec::new(),
+            agent: None,
         })
         .await;
     assert!(matches!(bad, Err(Error::Usage(_))));
@@ -443,6 +447,7 @@ async fn names() {
             name: None,
             model: Some("nope".into()),
             skills: Vec::new(),
+            agent: None,
         })
         .await;
     assert!(matches!(unknown, Err(Error::Usage(m)) if m.contains("unknown model `nope`")));
@@ -452,6 +457,7 @@ async fn names() {
             name: None,
             model: None,
             skills: Vec::new(),
+            agent: None,
         })
         .await;
     assert!(matches!(not_dir, Err(Error::Usage(_))));
@@ -838,6 +844,7 @@ async fn config_reload() {
             name: Some("b".into()),
             model: Some("three".into()),
             skills: Vec::new(),
+            agent: None,
         })
         .await
         .unwrap();
@@ -1111,6 +1118,7 @@ async fn export_and_import() {
         dropped_rules,
         dropped_skills,
         dropped_queued,
+        ..
     } = imported
     else {
         panic!("not an import");
@@ -1526,6 +1534,7 @@ async fn a_saved_default_counts_before_the_next_poll() {
             name: Some("next".into()),
             model: None,
             skills: Vec::new(),
+            agent: None,
         })
         .await
         .unwrap();
@@ -1747,6 +1756,7 @@ async fn session_status_of_a_model_no_longer_configured() {
         name: Some("s".into()),
         model: Some("fake/two".into()),
         skills: Vec::new(),
+        agent: None,
     })
     .await
     .unwrap();
@@ -2113,6 +2123,7 @@ async fn unknown_skills_are_refused() {
             name: Some("t".into()),
             model: None,
             skills: vec!["nope".into()],
+            agent: None,
         })
         .await;
     assert!(matches!(refused, Err(Error::Usage(_))), "{refused:?}");
@@ -2123,6 +2134,7 @@ async fn unknown_skills_are_refused() {
         name: Some("t".into()),
         model: None,
         skills: vec!["pdf".into()],
+        agent: None,
     })
     .await
     .unwrap();

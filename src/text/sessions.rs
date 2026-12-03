@@ -15,8 +15,8 @@ pub fn state_name(state: State) -> &'static str {
     }
 }
 
-/// One line per session: name, workspace, model, state, age, and what a
-/// waiting session asks.
+/// One line per session: name, workspace, model, agent, state, age, and
+/// what a waiting session asks.
 pub fn table(sessions: &[SessionInfo], now: u64) -> String {
     let rows: Vec<Vec<String>> = sessions
         .iter()
@@ -25,13 +25,14 @@ pub fn table(sessions: &[SessionInfo], now: u64) -> String {
                 s.name.clone(),
                 s.workspace.clone(),
                 s.model.clone(),
+                crate::text::safe::terminal(&s.agent).into_owned(),
                 state_name(s.state).to_owned(),
                 age(now.saturating_sub(s.created)),
             ]
         })
         .collect();
     let mut out = String::new();
-    for (mut line, session) in columns(&rows, &[Align::Left; 4]).into_iter().zip(sessions) {
+    for (mut line, session) in columns(&rows, &[Align::Left; 5]).into_iter().zip(sessions) {
         if let Some(q) = &session.question {
             line.push_str(&format!("  ? {}", q.summary));
         }
@@ -129,6 +130,8 @@ mod tests {
             question: None,
             usage: Default::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         }
     }
 
@@ -185,14 +188,13 @@ mod tests {
 
     #[test]
     fn lines() {
-        let sessions = [
-            info("codeagent", State::Working, 1000),
-            info("docs-2", State::Idle, 400),
-        ];
+        let mut docs = info("docs-2", State::Idle, 400);
+        docs.agent = "analyst".into();
+        let sessions = [info("codeagent", State::Working, 1000), docs];
         assert_eq!(
             table(&sessions, 1030),
-            "codeagent  ~/ws/codeagent  anthropic/sonnet  working  30s\n\
-             docs-2     ~/ws/codeagent  anthropic/sonnet  idle     10m\n"
+            "codeagent  ~/ws/codeagent  anthropic/sonnet  build    working  30s\n\
+             docs-2     ~/ws/codeagent  anthropic/sonnet  analyst  idle     10m\n"
         );
     }
 }

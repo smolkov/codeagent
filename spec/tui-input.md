@@ -31,6 +31,7 @@ The input editor, the command list and the commit dialog. Part of the [TUI](tui.
 | `/status [NAME]` | Open the status box: the full status of the attached session, or of session `NAME`, running or saved, and its statistics. See [Status box](tui-status.md#status-box). |
 | `/stats [RANGE]` | Open the status box on its Global tab: statistics over all sessions of the server, for `7d` (the default), `30d` or `all`. See [Global tab](tui-status.md#global-tab). |
 | `/skills [NAME]` | Choose the session's skills in the skills box; with a name, turn that skill on or off. See [Skills](tui-boxes.md#skills). |
+| `/agent [NAME]`, `/agents` | Choose the session's agent in the agent box; with a name, set that agent. `/agents running` opens the box on its Running tab: every running session, with what it does now. See [Agents](tui-boxes.md#agents). |
 | `/lsp` | Open the language server box: the servers of the codeagent server, their state and the sessions using them; restart or stop one. See [Language servers](tui-boxes.md#language-servers). |
 | `/settings` | Open the settings box: the `[tui]` settings, changed with a preview and saved into the user file. See [Settings](tui-settings.md#settings). |
 | `/theme [NAME]` | Open the theme list; with a name, switch to that theme. Either way the theme is saved as the default. See [Theme list](tui-settings.md#theme-list). |
@@ -93,14 +94,16 @@ cancels the turn or clears the input, which closes the list.
 Every box the user can open has a command in the table above. The prompt bar has
 none: it opens when the agent asks a question.
 
-After `/attach `, `/model `, `/skills `, `/stats `, `/status ` and `/theme `
+After `/agent `, `/attach `, `/model `, `/skills `, `/stats `, `/status ` and `/theme `
 (typed, or completed with `Tab`), a list of values lies in the same place:
+`/agent` offers the agents that can be set, hidden ones too, with their
+description and `current` before it for the session's,
 `/attach` offers the other sessions, with their workspace and state, `/model`
 the server's models, with their id and which one is `current` and `default`,
 `/skills` the skills that can be turned on, with their description and
 `active` before it for active ones, `/stats` the ranges, `/status` the
 sessions, `/theme` the themes, with where they come from. Typing searches them
-like commands, by name, and models and skills also by their id or
+like commands, by name, and models, skills and agents also by their id or
 description. `Up` / `Down` select, `Tab` completes
 the selected value, `Enter` runs the command with it, and with no match
 (`no match`) `Enter` runs the text as typed. `Esc` closes the list until the

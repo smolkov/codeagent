@@ -4,6 +4,7 @@
 //! inputs to `App::update`, carries out its effects and draws.
 
 mod activity;
+mod agents;
 mod app;
 mod ask;
 mod clipboard;
@@ -177,7 +178,7 @@ async fn session_name(
         Target::Attach(Some(name)) => Ok((name, false)),
         Target::Attach(None) => first_session(&client.list().await?),
         Target::Continue { request, model } => Ok((
-            crate::command::common::continue_session(client, startup, request, model).await?,
+            crate::command::common::continue_session(client, startup, request, model, None).await?,
             false,
         )),
     }

@@ -91,6 +91,13 @@ pub const COMMANDS: &[Command] = &[
         ),
         "[NAME]",
     ),
+    Command {
+        alias: Some("agents"),
+        ..optional(
+            command("agent", "Choose the session's agent; with a name, set it"),
+            "[NAME]",
+        )
+    },
     command("settings", "Change the TUI settings and save them"),
     optional(
         command("theme", "Choose the colour theme, saved as the default"),
@@ -159,7 +166,9 @@ pub fn search_text(text: &str) -> Option<&str> {
 }
 
 /// The commands whose argument the list completes.
-pub const COMPLETED: &[&str] = &["attach", "model", "skills", "stats", "status", "theme"];
+pub const COMPLETED: &[&str] = &[
+    "agent", "agents", "attach", "model", "skills", "stats", "status", "theme",
+];
 
 /// A value the argument list offers: what goes in the input, and a hint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,6 +272,7 @@ mod tests {
                 "sessions",
                 "new",
                 "rename",
+                "agent",
                 "settings",
                 "theme",
                 "kill",

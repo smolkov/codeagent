@@ -293,7 +293,7 @@ need the network. Build output goes to `target/`, the spec book to
 Clients and the server exchange JSON messages over the Unix socket, one
 message per line (at most 16 MiB). Every message is an object with a
 `type`. The first message in each direction is `hello` with the protocol
-version (now `16`; RFC 0046 made it `12` with the `todo_changed` event, `13` with the question details of `move_file` and `delete_file`, `14` with those of `fetch_url`, and `15` with `stop_command`; RFC 0047 made it `16` with the `images_made` event, the question details of `generate_image` and the `generate_image` request); on a mismatch the server sends `error` and closes the
+version (now `17`; RFC 0036 made it `17` with the `agents` and `set_agent` requests and the `agent_changed` event; RFC 0046 made it `12` with the `todo_changed` event, `13` with the question details of `move_file` and `delete_file`, `14` with those of `fetch_url`, and `15` with `stop_command`; RFC 0047 made it `16` with the `images_made` event, the question details of `generate_image` and the `generate_image` request); on a mismatch the server sends `error` and closes the
 connection, and the message tells the user to restart the server with
 `codeagent server stop` (see [`sessions.md`](sessions.md), "Server"). The code
 is in `src/protocol/`.
@@ -303,9 +303,9 @@ Message kinds:
 | Direction | Kind | Content |
 |-----------|------|---------|
 | client → server | `hello` | Protocol version; client kind (`tui`, `chat`, `cli`, `bridge`) and name (e.g. `tui pts/3`, `codeagent chat`), which is shown as who answered; whether it answers questions. |
-| client → server | `request` | An id and a command: `new`, `list`, `kill`, `rename`, `attach`, `detach`, `send` (message, with images in base64, RFC 0034), `set_model`, `skills`, `set_skills`, `cancel`, `answer`, `export`, `import` (answered with the session and the session rules it left out, RFC 0035, and the names of the active skills and the number of queued messages it left out, RFC 0048; both optional on the wire, so the protocol version stays the same), `status`, `session_status`, `global_stats`, `models`, `lsp_status`, `lsp_restart`, `lsp_stop`, `stop_command` (a session and the id of a background command, RFC 0046), `generate_image` (a session, a path and a prompt: `/image-gen`, RFC 0047), `stop`. Each gets exactly one `response`. Sessions are named by their current name; `attach`, `send`, `set_model` and `set_skills` resume a saved session. |
+| client → server | `request` | An id and a command: `new`, `list`, `kill`, `rename`, `attach`, `detach`, `send` (message, with images in base64, RFC 0034), `set_model`, `skills`, `set_skills`, `agents`, `set_agent`, `cancel`, `answer`, `export`, `import` (answered with the session and the session rules it left out, RFC 0035, and the names of the active skills and the number of queued messages it left out, RFC 0048; both optional on the wire, so the protocol version stays the same), `status`, `session_status`, `global_stats`, `models`, `lsp_status`, `lsp_restart`, `lsp_stop`, `stop_command` (a session and the id of a background command, RFC 0046), `generate_image` (a session, a path and a prompt: `/image-gen`, RFC 0047), `stop`. Each gets exactly one `response`. Sessions are named by their current name; `attach`, `send`, `set_model`, `set_skills` and `set_agent` resume a saved session. |
 | server → client | `hello` | Protocol version and the server's PID. |
-| server → client | `response` | The request's id and its `result`: `ok` with a payload (`done`, a session, the session list, the status, a session's status, the global statistics, the models; a session is its id, name, workspace, model, state, created and last updated time, turns, queued messages, open question and token totals) or `error` with a message, marked `usage` when the request itself was wrong (the command then exits `2`). |
+| server → client | `response` | The request's id and its `result`: `ok` with a payload (`done`, a session, the session list, the status, a session's status, the global statistics, the models; a session is its id, name, workspace, model, state, created and last updated time, turns, queued messages, open question, token totals, agent, and for a session in a turn what it does now and when the turn started, RFC 0036) or `error` with a message, marked `usage` when the request itself was wrong (the command then exits `2`). |
 | server → client | `event` | Something that happened in an attached session, with the session's id, and `replay` when it is part of the log sent on attach (see below). |
 | server → client | `notice` | Server-wide: `config_reloaded`, `config_rejected` (with the errors), `session_created`, `stopping`. |
 | server → client | `error` | The connection cannot go on: wrong version, a message that is not valid. |
@@ -334,6 +334,7 @@ Session events, in the order they happen:
 | `error` | A provider or session error that ended a request or turn. |
 | `retry` | A model request failed and is tried again: the attempt (from 1), `max_retries` and the reason. |
 | `turn_end` | The turn ended: done, cancelled, limit reached or failed. |
+| `agent_changed` | The session's agent changed: `from`, the agent before, and `agent`, as read from its file then: name, source, file, instructions, model, temperature, steps, tools left out, tool defaults and rules with their lines, colour (see [`agents.md`](agents.md), "Saving"). |
 | `skills_changed` | The active skills changed: `added`, the skills turned on with their directory and text, and `removed`, the names turned off (see [`skills.md`](skills.md)). |
 | `todo_changed` | The model's task list, whole, as `items` with `text` and `state` (`pending`, `active`, `done`); it replaces the last one, and an empty list clears it (see [`tools-model.md`](tools-model.md), "todo"). |
 | `model_changed`, `renamed`, `ended` | Session settings and lifetime; `model_changed` has the new model and, as `from`, the old one (none in a log of an older `codeagent`); `ended` has a reason: `killed`, `failed`, `server stopped`. |
@@ -407,6 +408,20 @@ showing paths. `set_skills` names a session and the whole new list of active
 names and answers like `skills`; an unknown name is a usage error that lists
 the found names. `new` takes `skills` too: an unknown one refuses the session.
 They came with protocol 9, with the `skills_changed` event.
+
+The `agents` request names a workspace and, optionally, a session, and
+answers with the agents found there (see [`agents.md`](agents.md)): each
+with its name, description, mode, source, file, model, tools left out, tool
+defaults and rules as text, and whether it is hidden, widens permissions,
+replaces a built-in agent or is shadowed and by what; the directories
+searched; the warnings; the session's agent with `changed_on_disk` and
+`missing`; and the server's home directory. `set_agent` names a session and
+an agent, reads its file, sets it, and answers like `agents`; an unknown
+name is a usage error that lists the names found. `new` takes `agent` too:
+an unknown one refuses the session; without it, `agents.default` is used.
+A session's info has its `agent` (`build` when none was set). `import`
+answers also with `dropped_agent_rules`, the `allow` rules and tool
+defaults of the session's agent it left out. They came with protocol 17.
 
 The session list has the state `saved` besides `idle`, `working` and
 `waiting`: a session on disk, not loaded. `status` reports the sessions,

@@ -5,8 +5,6 @@
 //! other agents, in order of priority, and marks a skill whose name a
 //! directory before it already has as shadowed.
 
-pub mod parse;
-
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -15,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Environment, Skills};
+use crate::frontmatter::{self, Problem};
 
 /// Where a skills directory comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,7 +308,7 @@ pub fn find(
             let file = dir.join("SKILL.md");
             // A file of the repository: bounded, and only a regular file
             // (RFC 0048); `parse` reports one that is too large.
-            let bytes = match crate::files::read_regular(&file, parse::MAX_FILE) {
+            let bytes = match crate::files::read_regular(&file, MAX_FILE) {
                 Ok(bytes) => bytes,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => {
@@ -317,7 +316,7 @@ pub fn find(
                     continue;
                 }
             };
-            let parsed = match parse::parse(&bytes) {
+            let parsed = match parse(&bytes) {
                 Ok(parsed) => parsed,
                 Err(problem) => {
                     let at = problem.line.map(|l| format!(":{l}")).unwrap_or_default();
@@ -326,7 +325,7 @@ pub fn find(
                 }
             };
             let name = parsed.name.unwrap_or_else(|| dir_name.clone());
-            if !parse::valid_name(&name) {
+            if !valid_name(&name) {
                 warnings.push(format!(
                     "{}: name `{name}`: use 1 to 64 lowercase letters, digits and -, not at the start or end",
                     show(&file)
@@ -436,3 +435,57 @@ pub fn display(path: &Path, workspace: &Path, home: Option<&Path>) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Largest `SKILL.md`; a larger file is skipped.
+pub const MAX_FILE: usize = 64 * 1024;
+/// Longest description, in characters.
+pub const MAX_DESCRIPTION: usize = 1024;
+/// Longest name, in characters.
+pub const MAX_NAME: usize = 64;
+
+/// A parsed `SKILL.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    /// `name` of the frontmatter, if given; not checked yet.
+    pub name: Option<String>,
+    /// One line, whitespace runs made one space.
+    pub description: String,
+    /// The instructions: everything after the frontmatter.
+    pub body: String,
+}
+
+/// Parses the bytes of a `SKILL.md` (`spec/skills.md`, "Format"). Only
+/// `name` and `description` are kept; other keys are read and ignored.
+pub fn parse(bytes: &[u8]) -> Result<Parsed, Problem> {
+    let front = frontmatter::read(bytes, MAX_FILE)?;
+    let text = |key: &str| frontmatter::get(&front.entries, key).and_then(|e| e.value.text());
+    let name = text("name")
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty());
+    let description = text("description")
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|d| !d.is_empty())
+        .ok_or_else(|| Problem::file("no description"))?;
+    if description.chars().count() > MAX_DESCRIPTION {
+        return Err(Problem::file(format!(
+            "the description is longer than {MAX_DESCRIPTION} characters"
+        )));
+    }
+    Ok(Parsed {
+        name,
+        description,
+        body: front.body,
+    })
+}
+
+/// Whether `name` follows the rule of the common format: 1 to 64
+/// lowercase letters, digits and `-`, not starting or ending with `-`.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_NAME
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}

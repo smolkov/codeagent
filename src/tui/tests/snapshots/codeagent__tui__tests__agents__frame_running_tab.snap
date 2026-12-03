@@ -1,0 +1,29 @@
+---
+source: src/tui/tests/agents.rs
+assertion_line: 443
+expression: "screen(&mut app, 100, 24)"
+---
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+── Agent for "project" │ Running ────────────────────────────────────────────────────── 3 running ──
+  NAME     AGENT    MODEL             STATE      NOW                      TURN    TOKENS            
+✓ project  analyst  anthropic/sonnet  working    read_file src/io.c       1m 12s  48.1k             
+▶ docs     plan     anthropic/sonnet  ● waiting  asks: run_command: make  2m 52s  0                 
+  web      build    anthropic/sonnet  idle       —                        —       0                 
+                                                                                                    
+docs · ~/ws/docs · 14 turns · 2 queued · question open for 1m 12s                                   
+Enter attach ─ a agent… ─ Tab agents ─ Esc close                                                    
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  idle · /help · Ctrl-D detach                                                                      
+  project · ~/ws/project · build · anthropic/sonnet · 1/4 ●1 · 0/200k

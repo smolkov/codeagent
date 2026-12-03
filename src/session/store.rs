@@ -54,6 +54,10 @@ pub struct Meta {
     /// summed when the session resumes.
     #[serde(default)]
     pub usage: TokenTotals,
+    /// The agent's name (RFC 0036); empty from an older `codeagent`, which
+    /// is `build`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
 }
 
 impl Meta {
@@ -70,6 +74,7 @@ impl Meta {
             turns: 0,
             queued: Vec::new(),
             usage: TokenTotals::default(),
+            agent: String::new(),
         }
     }
 
@@ -95,6 +100,12 @@ impl Meta {
             question,
             usage: self.usage,
             tmp: None,
+            running: None,
+            agent: if self.agent.is_empty() {
+                crate::config::DEFAULT_AGENT.to_owned()
+            } else {
+                self.agent.clone()
+            },
         }
     }
 }
@@ -175,6 +186,36 @@ impl Bundle {
             _ => true,
         });
         names
+    }
+
+    /// Keeps the agent changes of the log, but without their `allow` rules
+    /// and `allow` tool defaults, and marked as imported, so they can only
+    /// make permissions stricter (RFC 0036). Returns how many were left
+    /// out; a notice in the log says so.
+    pub fn restrict_agents(&mut self) -> usize {
+        let mut dropped = 0;
+        let mut last = None;
+        for stamped in &mut self.events {
+            if let SessionEvent::AgentChanged { agent, .. } = &mut stamped.event {
+                let (restricted, n) = (**agent).clone().imported();
+                dropped += n;
+                last = Some(restricted.name.clone());
+                **agent = restricted;
+            }
+        }
+        if dropped > 0 {
+            let name = last.unwrap_or_default();
+            self.events.push(Stamped {
+                at: Some(crate::clock::now_ms()),
+                event: SessionEvent::Notice {
+                    text: format!(
+                        "agent {name}: {dropped} allow rule{} of the imported session not used",
+                        if dropped == 1 { "" } else { "s" }
+                    ),
+                },
+            });
+        }
+        dropped
     }
 
     /// Takes the queued messages out and returns how many there were: they

@@ -129,7 +129,7 @@ A request is built from:
 | `system` | The [system prompt](#system-prompt). |
 | `messages` | The whole session history, oldest first, including this turn so far, with old tool results trimmed (see [Trimmed results](#trimmed-results)). |
 | `tools` | The specs of all six tools (`tools::specs()`), also for tools whose default is `deny`, so the model gets a clear denial instead of not knowing the tool. **(assumption)** Then the tools offered only sometimes, in this order: `lsp` when a language server is configured or found, `ask_user` when someone can answer, `report` in `codeagent run --report`. Decided once per turn. |
-| `max_output_tokens`, `temperature` | From the model's configuration. |
+| `max_output_tokens`, `temperature` | From the model's configuration; the session's agent may set `temperature` ([`agents.md`](agents.md), "Model and limits"). |
 
 If the history no longer fits, the provider returns `ContextTooLong` and
 the turn fails (see [Errors](#errors)); trimming makes that rarer but does
@@ -143,7 +143,9 @@ to, except where trimming moves on (below). So each request of a turn
 starts with the one before, and a provider with a prompt cache reads that
 start from its cache (RFC 0028; see [`providers.md`](providers.md),
 "anthropic"). A change of skills or of the offered tools applies from the
-next turn. The date in the prompt is the one the session was loaded with.
+next turn, and so does a change of the agent (its prompt block, tools,
+rules, `temperature` and `steps`). The date in the prompt is the one the
+session was loaded with.
 
 ### Trimmed results
 
@@ -279,8 +281,13 @@ the file types of the servers in use:
   server reports are added to the result; fix them before you go on.
 ```
 
+When the session's agent has instructions, they follow the fixed text in a
+block of their own, before the skills' section (see
+[`agents.md`](agents.md), "Prompt"); `build` has none, so its prompt is
+the fixed text alone.
+
 When the user has turned on skills, a section with their instructions
-follows the fixed text, and their directories are in the "Other
+follows the fixed text and the agent's block, and their directories are in the "Other
 directories" line, read only (see [`skills.md`](skills.md), "System
 prompt"). The session changes its skills between requests; a change applies
 from the next turn (see [Stable prefix](#stable-prefix)).
@@ -389,6 +396,8 @@ max_tool_calls = 120    # tool calls per budget
   not run get the result `not run: the turn was stopped at its limit`, so
   every call has a result. The notice `limit reached` is emitted.
 - The budget belongs to the turn; a new turn starts with a full one.
+- The session's agent may lower `max_requests` with `steps`: the lower of
+  the two applies ([`agents.md`](agents.md), "Model and limits").
 - Limits are read when the turn starts; a configuration reload applies from
   the next turn.
 

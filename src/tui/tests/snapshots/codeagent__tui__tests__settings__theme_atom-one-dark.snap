@@ -16,7 +16,7 @@ Buffer {
         ">                                       ",
         "────────────────────────────────────────",
         "  idle · /help · Ctrl-D detach          ",
-        "  project · ~/ws/project · anthropic/so…",
+        "  project · anthropic/sonnet · 1/1 · 0/…",
     ],
     styles: [
         x: 0, y: 0, fg: Indexed(73), bg: Indexed(236), underline: Reset, modifier: BOLD,

@@ -1,4 +1,4 @@
-//! A question as text, in the layout of `spec/command.md`, "codeagent chat".
+//! A question as text, in the layout of `spec/command-chat.md`.
 
 use std::fmt::Write as _;
 
@@ -96,7 +96,7 @@ fn ask_intro(out: &mut String, a: &AskUser, unicode: bool) {
 }
 
 /// One question from the model with its numbered options and how to
-/// answer (see `spec/command.md`, "codeagent chat").
+/// answer (see `spec/command-chat.md`).
 pub fn ask_block(a: &AskUser, index: usize) -> String {
     let out = ask_block_text(a, index);
     // The model's text, with its hidden characters shown (RFC 0035).

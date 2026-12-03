@@ -468,6 +468,8 @@ mod tests {
             question: None,
             usage: Default::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         }
     }
 

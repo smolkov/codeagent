@@ -3,6 +3,7 @@
 //! through a [`SessionHandle`]; it publishes events to every attached
 //! client.
 
+mod activity;
 pub mod global;
 mod outbox;
 mod questions;
@@ -23,7 +24,7 @@ use crate::protocol::{
 };
 use crate::provider::Provider;
 use crate::skills::Active;
-use crate::turn::{Asker, CancelReason, ModelHandle, Runner, SkillsHandle, UserInput};
+use crate::turn::{AgentHandle, Asker, CancelReason, ModelHandle, Runner, SkillsHandle, UserInput};
 
 use questions::{Pending, Questions};
 
@@ -97,6 +98,18 @@ enum Msg {
     },
     Skills {
         reply: oneshot::Sender<Vec<Active>>,
+    },
+    /// Sets the agent (RFC 0036); with `model`, the agent's model too.
+    /// `notices` go into the log after the change.
+    SetAgent {
+        agent: Box<crate::agents::Applied>,
+        model: Option<(String, Arc<dyn Provider>, Model)>,
+        notices: Vec<String>,
+        reply: oneshot::Sender<()>,
+    },
+    /// The agent as the session keeps it; `None` is `build`.
+    Agent {
+        reply: oneshot::Sender<Option<crate::agents::Chosen>>,
     },
     Rename {
         name: String,
@@ -201,6 +214,31 @@ impl SessionHandle {
             reply,
         })?;
         rx.await.unwrap_or_else(|_| Err(GONE.to_owned()))
+    }
+
+    /// Sets the agent; returns once it is in the log. `model` is the
+    /// agent's model, when it names one.
+    pub async fn set_agent(
+        &self,
+        agent: crate::agents::Applied,
+        model: Option<(String, Arc<dyn Provider>, Model)>,
+        notices: Vec<String>,
+    ) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::SetAgent {
+            agent: Box::new(agent),
+            model,
+            notices,
+            reply,
+        })?;
+        rx.await.map_err(|_| GONE.to_owned())
+    }
+
+    /// The agent as the session keeps it; `None` is `build`.
+    pub async fn agent(&self) -> Result<Option<crate::agents::Chosen>, String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::Agent { reply })?;
+        rx.await.map_err(|_| GONE.to_owned())
     }
 
     /// The active skills.
@@ -356,6 +394,9 @@ struct Actor {
     save_failed: bool,
     model_handle: ModelHandle,
     skills_handle: SkillsHandle,
+    agent_handle: AgentHandle,
+    /// The agent as set; `None` is `build`.
+    chosen: Option<crate::agents::Chosen>,
     /// Active skills, in the order turned on.
     skills: Vec<Active>,
     cancel_reason: CancelReason,
@@ -363,6 +404,8 @@ struct Actor {
     agent: Option<Runner>,
     turn: Option<Turn>,
     state: State,
+    /// What the turn does now; `None` outside a turn.
+    activity: Option<String>,
     queue: VecDeque<UserInput>,
     log: Vec<SessionEvent>,
     stats: Stats,
@@ -406,13 +449,31 @@ impl Actor {
         if !skills.is_empty() {
             skills_handle.set(skills.clone());
         }
+        // The agent of the log, with the text and rules saved there.
+        let agent_handle = agent.agent();
+        let chosen = crate::events::current_agent(&spec.log);
+        if let Some(chosen) = &chosen {
+            let home = agent
+                .env()
+                .workspace
+                .home()
+                .map(std::path::Path::to_path_buf);
+            let (applied, problems) = crate::agents::Applied::new(chosen.clone(), home.as_deref());
+            for problem in problems {
+                tracing::warn!("{problem}");
+            }
+            agent_handle.set(Some(applied));
+        }
         let queue = spec.meta.queued.iter().cloned().collect();
         // The log is the truth: this covers a session of an older `codeagent`, and a
         // crash between writing an event and writing the meta.
-        let meta = Meta {
+        let mut meta = Meta {
             usage: spec.stats.tokens,
             ..spec.meta
         };
+        if let Some(chosen) = &chosen {
+            meta.agent.clone_from(&chosen.name);
+        }
         Actor {
             id: spec.id,
             meta,
@@ -420,12 +481,15 @@ impl Actor {
             save_failed: false,
             model_handle: agent.model(),
             skills_handle,
+            agent_handle,
+            chosen,
             skills,
             cancel_reason: agent.cancel_reason(),
             secrets: agent.secrets(),
             agent: Some(agent),
             turn: None,
             state: State::Idle,
+            activity: None,
             queue,
             log: spec.log,
             stats: spec.stats,
@@ -503,14 +567,38 @@ impl Actor {
                 model,
                 provider,
                 config,
+            } => self.set_model(model, provider, config),
+            Msg::SetAgent {
+                agent,
+                model,
+                notices,
+                reply,
             } => {
-                // The same name may come with a reloaded configuration.
-                self.model_handle.set(provider, config, model.clone());
-                if model != self.meta.model {
-                    let from = std::mem::replace(&mut self.meta.model, model.clone());
-                    self.save_meta();
-                    self.publish(SessionEvent::ModelChanged { from, model });
+                let from = self.agent_name();
+                let chosen = agent.chosen.clone();
+                self.agent_handle.set(Some(*agent));
+                self.meta.agent.clone_from(&chosen.name);
+                self.save_meta();
+                self.publish(SessionEvent::AgentChanged {
+                    from,
+                    agent: Box::new(chosen.clone()),
+                });
+                for text in notices {
+                    self.publish(SessionEvent::Notice { text });
                 }
+                if let Some((name, provider, config)) = model {
+                    if name != self.meta.model {
+                        self.publish(SessionEvent::Notice {
+                            text: format!("agent {}: model {name}", chosen.name),
+                        });
+                    }
+                    self.set_model(name, provider, config);
+                }
+                self.chosen = Some(chosen);
+                let _ = reply.send(());
+            }
+            Msg::Agent { reply } => {
+                let _ = reply.send(self.chosen.clone());
             }
             Msg::SetSkills {
                 names,
@@ -627,13 +715,40 @@ impl Actor {
         Flow::Go
     }
 
+    /// Sets the model; a change goes into the log.
+    fn set_model(&mut self, model: String, provider: Arc<dyn Provider>, config: Model) {
+        // The same name may come with a reloaded configuration.
+        self.model_handle.set(provider, config, model.clone());
+        if model != self.meta.model {
+            let from = std::mem::replace(&mut self.meta.model, model.clone());
+            self.save_meta();
+            self.publish(SessionEvent::ModelChanged { from, model });
+        }
+    }
+
+    /// The agent's name; `build` when none was set.
+    fn agent_name(&self) -> String {
+        match &self.chosen {
+            Some(chosen) => chosen.name.clone(),
+            None => crate::config::DEFAULT_AGENT.to_owned(),
+        }
+    }
+
     fn info(&self) -> SessionInfo {
-        self.meta.info(
+        let mut info = self.meta.info(
             self.id,
             self.state,
             self.queue.len(),
             self.questions.current().cloned(),
-        )
+        );
+        info.running = self
+            .activity
+            .clone()
+            .map(|activity| crate::protocol::RunningInfo {
+                turn_started: self.stats.turn.and_then(|t| t.started),
+                activity,
+            });
+        info
     }
 
     fn attach(&mut self, outbox: Outbox, answers: bool, request: u64) {
@@ -655,6 +770,7 @@ impl Actor {
 
     /// Adds an event to the log and sends it to every attached client.
     fn publish(&mut self, mut event: SessionEvent) {
+        self.activity = activity::next(self.activity.as_deref(), &event);
         match &mut event {
             SessionEvent::State { state } => self.state = *state,
             SessionEvent::Question(question) => {

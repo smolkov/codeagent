@@ -1530,6 +1530,102 @@ fn project_may_not_set_skills() {
 }
 
 #[test]
+fn agents_table() {
+    use crate::config::Agents;
+    assert_eq!(ok(BASE).agents, Agents::default());
+    assert_eq!(ok(BASE).agents.default, "build");
+    let env = Environment {
+        home: Some(PathBuf::from("/home/u")),
+        ..Environment::default()
+    };
+    let config = load_with(
+        &with("[agents]\ndirs = [\"~/team\"]\ndefault_dirs = false\ndefault = \"team/analyst\"\n"),
+        None,
+        &env,
+    )
+    .unwrap();
+    assert_eq!(
+        config.agents,
+        Agents {
+            dirs: vec![PathBuf::from("/home/u/team")],
+            default_dirs: false,
+            default: "team/analyst".into(),
+        }
+    );
+}
+
+#[test]
+fn agents_errors() {
+    let e = errs(
+        &with("[agents]\ndirs = [\"team\"]\ndefault = \"Big Agent\"\n"),
+        None,
+    );
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert!(
+        e[0].contains("agents.dirs: `team` must be an absolute path"),
+        "{e:?}"
+    );
+    assert!(
+        e[1].contains("agents.default: `Big Agent` is not an agent name"),
+        "{e:?}"
+    );
+    let e = errs(&with("[agents]\nmode = \"x\"\n"), None);
+    assert_eq!(e.len(), 1, "{e:?}");
+}
+
+/// An agent's tool defaults (RFC 0036): a trusted agent's replace the user
+/// file's, but a project file's stricter one still wins; an agent that is
+/// not trusted only makes a default stricter.
+#[test]
+fn agent_tool_defaults() {
+    use crate::config::{Action, Tool};
+    let config = load_with(
+        &with("[permissions]\nedit_file = \"deny\"\nrun_command = \"ask\"\n"),
+        Some("[permissions]\nwrite_file = \"deny\"\n"),
+        &Environment::default(),
+    )
+    .unwrap();
+    let p = &config.permissions;
+    let trusted = p.with_agent(
+        &[
+            (Tool::EditFile, Action::Allow),
+            (Tool::WriteFile, Action::Allow),
+            (Tool::RunCommand, Action::Deny),
+        ],
+        Vec::new(),
+        true,
+    );
+    assert_eq!(trusted.action(Tool::EditFile), Action::Allow);
+    assert_eq!(trusted.action(Tool::WriteFile), Action::Deny);
+    assert_eq!(trusted.action(Tool::RunCommand), Action::Deny);
+    let untrusted = p.with_agent(
+        &[
+            (Tool::EditFile, Action::Allow),
+            (Tool::RunCommand, Action::Deny),
+            (Tool::ReadFile, Action::Ask),
+        ],
+        Vec::new(),
+        false,
+    );
+    assert_eq!(untrusted.action(Tool::EditFile), Action::Deny);
+    assert_eq!(untrusted.action(Tool::RunCommand), Action::Deny);
+    assert_eq!(untrusted.action(Tool::ReadFile), Action::Ask);
+    // The files' own defaults are kept for the next agent.
+    assert_eq!(p.action(Tool::RunCommand), Action::Ask);
+}
+
+/// A repository may bring agent files, but it cannot choose which one runs.
+#[test]
+fn project_may_not_set_agents() {
+    let e = errs(BASE, Some("[agents]\ndefault = \"analyst\"\n"));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with("project.toml:1: agents: only allowed in the user file"),
+        "{e:?}"
+    );
+}
+
+#[test]
 fn history_settings() {
     use crate::config::HistorySettings;
     assert_eq!(ok(BASE).history, HistorySettings::default());

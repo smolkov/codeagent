@@ -265,7 +265,7 @@ fn counters_sum_live_and_replayed_events() {
     assert_eq!(app.context_tokens, 12_300);
     assert_eq!(
         session_row(&mut app),
-        "project · ~/ws/project · anthropic/sonnet · 1/1 · 12.3k/200k · in 45.1k out 3.2k"
+        "project · ~/ws/project · build · anthropic/sonnet · 1/1 · 12.3k/200k · in 45.1k out 3.2k"
     );
 }
 
@@ -304,12 +304,12 @@ fn a_model_without_a_known_window_shows_the_size_alone() {
     // Nothing known yet: no size to show.
     assert_eq!(
         session_row(&mut app),
-        "project · ~/ws/project · anthropic/sonnet · 1/1"
+        "project · ~/ws/project · build · anthropic/sonnet · 1/1"
     );
     app.update(live(usage(12_000, 300, 12_300)));
     assert_eq!(
         session_row(&mut app),
-        "project · ~/ws/project · anthropic/sonnet · 1/1 · 12.3k · in 12k out 300"
+        "project · ~/ws/project · build · anthropic/sonnet · 1/1 · 12.3k · in 12k out 300"
     );
 }
 

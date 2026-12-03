@@ -695,6 +695,8 @@ pub(crate) mod tests {
                 question: None,
                 usage: TokenTotals::default(),
                 tmp: None,
+                running: None,
+                agent: "build".into(),
             },
             stats,
             clients: Vec::new(),

@@ -1,5 +1,5 @@
 //! Answering a question with lines of text, as a state machine: the same
-//! keys in `codeagent run` and `codeagent chat` (see `spec/command.md`, "codeagent chat").
+//! keys in `codeagent run` and `codeagent chat` (see `spec/command-chat.md`).
 
 use crate::events::{Answer, AskUser, Question, QuestionKind};
 use crate::tools::UserAnswer;

@@ -33,10 +33,10 @@ use crate::tools::Env;
 use crate::tools::report::Reported;
 
 pub use asker::{Asker, PolicyAsker};
-pub use handles::{CancelReason, ModelHandle, SkillsHandle};
+pub use handles::{AgentHandle, CancelReason, ModelHandle, SkillsHandle};
 pub use history::{History, INTERRUPTED, Journal, Record};
 pub use input::UserInput;
-pub use prompt::{system_prompt, with_lsp, with_skills};
+pub use prompt::{system_prompt, with_agent_and_skills, with_lsp, with_skills};
 
 use errors::has_images;
 use run::Budget;
@@ -77,6 +77,13 @@ pub struct Runner {
     skills: SkillsHandle,
     /// The version of `skills` applied.
     skills_seen: u64,
+    /// The permissions without the agent's rules.
+    base_permissions: Arc<crate::config::Permissions>,
+    agent_handle: AgentHandle,
+    /// The version of `agent_handle` applied.
+    agent_seen: u64,
+    /// The agent of the running turn; `None` is `build`.
+    agent: Option<Arc<crate::agents::Applied>>,
     can_ask: bool,
     history: History,
     turns: u64,
@@ -109,6 +116,10 @@ impl Runner {
             limits: setup.limits,
             history_settings: setup.history,
             base_workspace: setup.env.workspace.clone(),
+            base_permissions: setup.env.permissions.clone(),
+            agent_handle: AgentHandle::default(),
+            agent_seen: 0,
+            agent: None,
             env: setup.env,
             base_system: system.clone(),
             system,
@@ -221,30 +232,70 @@ impl Runner {
         self.skills.clone()
     }
 
-    /// The system prompt the next request sends, with the active skills.
+    /// The handle to change the agent (RFC 0036).
+    pub fn agent(&self) -> AgentHandle {
+        self.agent_handle.clone()
+    }
+
+    /// The system prompt the next turn sends, with the agent and the
+    /// active skills.
     pub fn system(&mut self) -> &str {
-        self.apply_skills();
+        self.apply_changes();
         &self.system
     }
 
-    /// Takes a change of the active skills: the prompt gets their section,
-    /// the workspace their directories, read only.
-    fn apply_skills(&mut self) {
-        let Some((seen, skills)) = self.skills.changed_since(self.skills_seen) else {
+    /// Takes a change of the agent or the active skills, at the start of a
+    /// turn: the prompt gets the agent's block and the skills' section, the
+    /// workspace the skills' directories, read only, and the permissions
+    /// the agent's rules.
+    fn apply_changes(&mut self) {
+        let agent = self.agent_handle.changed_since(self.agent_seen);
+        let skills = self.skills.changed_since(self.skills_seen);
+        if agent.is_none() && skills.is_none() {
             return;
-        };
-        self.skills_seen = seen;
+        }
+        if let Some((seen, agent)) = agent {
+            self.agent_seen = seen;
+            self.env.permissions = match &agent {
+                Some(a) => Arc::new(
+                    a.chosen
+                        .permissions(&self.base_permissions, a.rules.clone()),
+                ),
+                None => self.base_permissions.clone(),
+            };
+            self.agent = agent;
+        }
+        if let Some((seen, _)) = skills {
+            self.skills_seen = seen;
+        }
+        let skills = self.skills.get();
         let dirs: Vec<std::path::PathBuf> = skills.iter().map(|s| s.dir.clone()).collect();
         let workspace = if dirs.is_empty() {
             self.base_workspace.clone()
         } else {
             Arc::new(self.base_workspace.with_read_dirs(&dirs))
         };
-        self.system = with_skills(&self.base_system, &workspace, &skills);
+        let chosen = self.agent.as_deref().map(|a| &a.chosen);
+        self.system = with_agent_and_skills(&self.base_system, &workspace, chosen, &skills);
         if let Some(secrets) = &self.secrets {
             self.system = secrets.hide(&self.system);
         }
         self.env.workspace = workspace;
+    }
+
+    /// The tools the agent of the running turn leaves out.
+    fn tools_off(&self) -> &[String] {
+        self.agent
+            .as_deref()
+            .map_or(&[], |a| a.chosen.tools.as_slice())
+    }
+
+    /// Model requests per budget: the agent's `steps` lowers the limit.
+    fn max_requests(&self) -> u32 {
+        match self.agent.as_deref().and_then(|a| a.chosen.steps) {
+            Some(steps) => steps.min(self.limits.max_requests),
+            None => self.limits.max_requests,
+        }
     }
 
     /// Offers the `report` tool from the next request on (RFC 0027).

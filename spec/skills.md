@@ -39,9 +39,12 @@ description: Steps before tagging a release of a Rust crate. Use when the user a
   skills. Directories whose name starts with `.` are passed over. Links are
   followed; a directory reached twice, through a link loop or two links, is
   searched once.
-- The file starts with a frontmatter block between two `---` lines. `name`
-  and `description` are read from it; other keys (`allowed-tools`, `model`,
-  `license`, …), nested tables and lists are read and ignored.
+- The file starts with a frontmatter block: a `---` line, then the keys,
+  then a closing line of three or more `-` (a Markdown formatter may have
+  widened it). Blank lines inside it are passed over. `name` and
+  `description` are read from it; other keys (`allowed-tools`, `model`,
+  `license`, …), nested tables and lists are read and ignored. The reader
+  is shared with agent files (`spec/agents.md`, "Format").
 - `name`: 1 to 64 characters, lowercase letters, digits and `-`, not
   starting or ending with `-`. Without `name`, the directory name is used. A
   `name` that differs from the directory name is used, with a warning.
@@ -51,18 +54,24 @@ description: Steps before tagging a release of a Rust crate. Use when the user a
   without blank lines at the start and whitespace at the end.
 - Values may be plain (a ` #` starts a comment; indented lines that follow
   continue the value), `'single'` or `"double"` quoted, or a `>` / `|`
-  block on the indented lines that follow. A UTF-8 byte order mark and CRLF
-  line ends are accepted. No YAML library is used.
+  block on the indented lines that follow. Indented `key: value` lines
+  below a `key:` line are a nested table, up to four levels of keys; a
+  quoted key keeps its spaces and `*`. `- item` lines are a list, and an
+  item that starts with `key:` is a table. `["a", 'b', c]` on one line is
+  a list of strings. A nested block that is not a table or list is read as
+  a plain value. A UTF-8 byte order mark and CRLF line ends are accepted.
+  No YAML library is used.
 - Links are followed for the skill directory and for `SKILL.md`.
 
 A file is skipped with a warning naming the file, and the line where it
 helps, when:
 
 - it is larger than 64 KiB, or not UTF-8;
-- it does not start with `---`, or the frontmatter has no closing `---`;
+- it does not start with `---`, or the frontmatter has no closing line;
 - a frontmatter line at the start of a line is not `key: value` (list items
   `- …` are passed over), or a quoted value does not end;
-- it has no description, or one that is too long;
+- it has no description (a table or a list is none), or one that is too
+  long;
 - its name breaks the rule above.
 
 A skipped file is not an error: the other skills still load. Warnings show
@@ -127,8 +136,8 @@ Directories, highest priority first:
   of that name) keeps working from its saved text and is shown as **not
   found any more**. It can be turned off; it cannot be turned on again
   until it is found.
-- A change applies from the next model request; a request that runs
-  finishes with the old prompt.
+- A change applies from the next turn; a turn that runs finishes with
+  the old prompt ([`agent-loop.md`](agent-loop.md), "Stable prefix").
 
 ### System prompt
 
@@ -187,7 +196,7 @@ log of an older `codeagent` has none, so no active skills.
   ([`tui-boxes.md`](tui-boxes.md), "Skills"). A change shows the notice
   `skills: + release-check, − pdf`.
 - `codeagent chat`: `/skills` prints the skills, `/skills NAME` turns one on or
-  off ([`command.md`](command.md), "codeagent chat").
+  off ([`command-chat.md`](command-chat.md)).
 - `codeagent run --skill NAME` and `codeagent new --skill NAME` start with those
   skills; `codeagent skills [--json]` lists what the current workspace finds
   ([`command.md`](command.md)).

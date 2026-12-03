@@ -20,6 +20,7 @@ use crate::protocol::{
 use indexmap::IndexMap;
 
 use super::activity::Activity;
+use super::agents::AgentsBox;
 use super::clipboard::Clip;
 use super::commands::{self, Command};
 use super::conversation::{Choices, Conversation, Kind};
@@ -38,6 +39,7 @@ use super::style::{Colouring, Look, Styles};
 use super::themes::{self, ThemeList};
 use super::view;
 
+mod agents;
 mod copying;
 
 /// `Ctrl-C` twice within this time detaches.
@@ -326,6 +328,23 @@ pub struct App {
     skills_info: Option<crate::protocol::SkillsInfo>,
     /// A `skills` request for the argument list is on its way.
     skills_asked: bool,
+    /// The agent box of `/agent` (RFC 0036).
+    pub agents_box: Option<AgentsBox>,
+    /// An `agents` request is on its way to open the box.
+    agents_wanted: bool,
+    /// The last answer to `agents`, for the argument list of `/agent` and
+    /// the round of `Shift-Tab`.
+    agents_info: Option<crate::protocol::AgentsInfo>,
+    /// An `agents` request for the argument list is on its way.
+    agents_asked: bool,
+    /// `Shift-Tab` waits for the answer to `agents`.
+    agent_round_wanted: bool,
+    /// A `set_agent` is on its way: the round goes on from it.
+    agent_pending: Option<String>,
+    /// The colour of the session's agent, `#rrggbb`.
+    pub agent_color: Option<String>,
+    /// `a` on the Running tab asked for the agents of this session.
+    agents_for: Option<String>,
     pub session_list: Option<SessionList>,
     /// A `list` request is on its way to open the session list.
     list_wanted: bool,
@@ -446,6 +465,14 @@ impl App {
             skills_wanted: false,
             skills_info: None,
             skills_asked: false,
+            agents_box: None,
+            agents_wanted: false,
+            agents_info: None,
+            agents_asked: false,
+            agent_round_wanted: false,
+            agent_pending: None,
+            agent_color: None,
+            agents_for: None,
             session_list: None,
             list_wanted: false,
             sessions: Vec::new(),
@@ -520,6 +547,8 @@ impl App {
             self.picker_wanted = None;
             self.skills_box = None;
             self.skills_wanted = false;
+            self.agents_box = None;
+            self.agents_wanted = false;
             self.session_list = None;
             self.list_wanted = false;
             self.command_list = None;
@@ -539,11 +568,14 @@ impl App {
             }
             self.skills_box = None;
             self.skills_wanted = false;
+            self.agents_box = None;
+            self.agents_wanted = false;
             self.command_list = None;
         }
         // The picker can open late, when the server answers.
         if self.picker.is_some()
             || self.skills_box.is_some()
+            || self.agents_box.is_some()
             || commands::search_text(&self.editor.text()).is_none()
         {
             self.command_list = None;
@@ -551,6 +583,7 @@ impl App {
 
         let boxed = self.picker.is_some()
             || self.skills_box.is_some()
+            || self.agents_box.is_some()
             || self.session_list.is_some()
             || self.settings_box.is_some()
             || self.theme_list.is_some()
@@ -577,6 +610,15 @@ impl App {
             {
                 self.skills_asked = true;
                 effects.push(Effect::Request(self.skills_request()));
+            }
+            // The agents come with the first answer to `agents`.
+            Some(("agent" | "agents", _))
+                if self.argument_list.is_some()
+                    && self.agents_info.is_none()
+                    && !self.agents_asked =>
+            {
+                self.agents_asked = true;
+                effects.push(Effect::Request(self.agents_request()));
             }
             Some(_) => {}
         }
@@ -953,6 +995,10 @@ impl App {
         self.skills.clear();
         self.tasks.clear();
         self.usage = None;
+        self.agents_info = None;
+        self.agent_pending = None;
+        self.agent_round_wanted = false;
+        self.agent_color = None;
         self.activity.reset();
         let earlier = self.prompt.take();
         for message in backlog {
@@ -1188,6 +1234,14 @@ impl App {
                     self.skills.push(skill.name);
                 }
             }
+            SessionEvent::AgentChanged { from, agent } => {
+                conversation.notice(crate::agents::change_text(&from, &agent.name));
+                if self.agent_pending.as_deref() == Some(agent.name.as_str()) {
+                    self.agent_pending = None;
+                }
+                self.agent_color = agent.color;
+                self.session.agent = agent.name;
+            }
             SessionEvent::TodoChanged { items } => self.tasks = items,
             SessionEvent::Renamed { name } => {
                 conversation.notice(format!("session renamed to {name}"));
@@ -1251,6 +1305,9 @@ impl App {
             (Request::List, Ok(Payload::Sessions { sessions })) => {
                 let before = (self.place, self.sessions.clone());
                 self.set_place(sessions);
+                if let Some(open) = &mut self.agents_box {
+                    open.now_ms = crate::clock::now_ms();
+                }
                 let wanted = std::mem::take(&mut self.list_wanted);
                 if let Some(list) = &mut self.session_list {
                     list.set_sessions(self.sessions.clone(), now_secs());
@@ -1274,6 +1331,31 @@ impl App {
             (Request::Skills { .. }, Err(message)) => {
                 self.skills_asked = false;
                 if !std::mem::take(&mut self.skills_wanted) || lost {
+                    return Vec::new();
+                }
+                self.conversation.error(message);
+            }
+            (
+                Request::Agents {
+                    session: Some(session),
+                    ..
+                }
+                | Request::SetAgent { session, .. },
+                Ok(Payload::Agents(info)),
+            ) => {
+                return self.agents(*info, &session);
+            }
+            (Request::Agents { .. }, Err(message)) => {
+                self.agents_asked = false;
+                self.agent_round_wanted = false;
+                if !std::mem::take(&mut self.agents_wanted) || lost {
+                    return Vec::new();
+                }
+                self.conversation.error(message);
+            }
+            (Request::SetAgent { .. }, Err(message)) => {
+                self.agent_pending = None;
+                if lost {
                     return Vec::new();
                 }
                 self.conversation.error(message);
@@ -1841,7 +1923,12 @@ impl App {
         self.ticks = self.ticks.wrapping_add(1);
         let mut effects = Vec::new();
         // After the session ended only the session list needs it.
-        if self.ticks.is_multiple_of(LIST_TICKS)
+        // The Running tab of the agent box asks every second.
+        let running_tab = self
+            .agents_box
+            .as_ref()
+            .is_some_and(|b| b.tab == super::agents::Tab::Running);
+        if (self.ticks.is_multiple_of(LIST_TICKS) || running_tab)
             && self.lost_since.is_none()
             && (self.ended.is_none() || self.session_list.is_some())
         {
@@ -1987,6 +2074,9 @@ impl App {
         if self.skills_box.is_some() {
             return self.skills_key(key);
         }
+        if self.agents_box.is_some() {
+            return self.agents_key(key);
+        }
         if self.settings_box.is_some() {
             return self.settings_key(key);
         }
@@ -2090,6 +2180,7 @@ impl App {
                             name,
                             model: Some(model),
                             skills: Vec::new(),
+                            agent: None,
                         }));
                     }
                 }
@@ -2121,7 +2212,7 @@ impl App {
                 let last = listed.len().saturating_sub(1);
                 self.command_list = Some((selected + 1).min(last));
             }
-            Action::SwitchFocus => {
+            Action::SwitchFocus | Action::NextAgent => {
                 if let Some(command) = chosen {
                     self.complete(command);
                 }
@@ -2227,6 +2318,8 @@ impl App {
                     .collect()
             })
             .unwrap_or_default()
+        } else if command == "agent" || command == "agents" {
+            self.agent_values()
         } else if command == "attach" || command == "status" {
             let symbols = &self.settings.look.symbols;
             // `/status` shows the attached session too.
@@ -2290,7 +2383,7 @@ impl App {
                 let last = values.len().saturating_sub(1);
                 self.argument_list = Some((selected + 1).min(last));
             }
-            Action::SwitchFocus => {
+            Action::SwitchFocus | Action::NextAgent => {
                 if let Some(value) = chosen {
                     fill(self, &value);
                     self.argument_list = None;
@@ -2367,6 +2460,7 @@ impl App {
                 self.new_output = false;
             }
             Action::SwitchFocus => self.switch_focus(),
+            Action::NextAgent => return self.next_agent(),
             Action::Send => return self.send(),
             Action::Edit(edit) => {
                 self.edit_input(|editor| editor.edit(edit), edit == Edit::Char('/'));
@@ -2545,6 +2639,8 @@ impl App {
             picker.paste(text);
         } else if let Some(skills) = &mut self.skills_box {
             skills.paste(text);
+        } else if let Some(agents) = &mut self.agents_box {
+            agents.paste(text);
         } else if self.settings_box.is_some() {
             // Nothing to paste into.
         } else if let Some(list) = &mut self.session_list {
@@ -2566,6 +2662,7 @@ impl App {
         let step = self.settings.scroll_lines;
         let boxed = self.picker.is_some()
             || self.skills_box.is_some()
+            || self.agents_box.is_some()
             || self.session_list.is_some()
             || self.settings_box.is_some()
             || self.theme_list.is_some()
@@ -2712,6 +2809,7 @@ impl App {
                 }
                 vec![Effect::Request(Request::SetSkills { session, names })]
             }
+            ("agent" | "agents", argument) => self.agent_command(argument),
             ("rename", "") => {
                 self.conversation.notice("usage: /rename NAME");
                 return Vec::new();

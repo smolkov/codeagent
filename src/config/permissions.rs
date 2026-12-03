@@ -201,7 +201,7 @@ pub fn tools_named(name: &str) -> Option<Vec<Tool>> {
         .map(|(_, tools)| tools.to_vec())
 }
 
-fn unknown_tool(name: &str) -> String {
+pub(crate) fn unknown_tool(name: &str) -> String {
     format!(
         "unknown tool or group `{name}`; tools are {}; groups are read, edit, web",
         Tool::ALL.map(Tool::name).join(", ")
@@ -218,6 +218,13 @@ pub enum Source {
     Session,
     /// The rules for secret files that `codeagent` ships (see [`builtin_rules`]).
     BuiltIn,
+    /// The agent of the session (RFC 0036); `file` is `None` for a
+    /// built-in agent.
+    Agent {
+        name: String,
+        file: Option<PathBuf>,
+        line: Option<usize>,
+    },
 }
 
 impl fmt::Display for Source {
@@ -226,6 +233,17 @@ impl fmt::Display for Source {
         match self {
             Source::Session => f.write_str("session"),
             Source::BuiltIn => f.write_str("built-in"),
+            Source::Agent { name, file, line } => {
+                write!(f, "agent {name}")?;
+                if let Some(file) = file {
+                    let file = file.file_name().map(|n| n.to_string_lossy());
+                    write!(f, ", {}", file.unwrap_or_default())?;
+                    if let Some(line) = line {
+                        write!(f, ":{line}")?;
+                    }
+                }
+                Ok(())
+            }
             Source::File { path, line } => {
                 let name = path.file_name().map(|n| n.to_string_lossy());
                 let in_codeagent = path
@@ -367,6 +385,44 @@ impl Rule {
         })
     }
 
+    /// A rule of `action` for a tool or group, from the text of its
+    /// pattern; `None` is every call. Checked as the rules of the config
+    /// file are: `|` only in `deny` and `ask` rules.
+    pub fn from_text(
+        action: Action,
+        name: &str,
+        pattern: Option<&str>,
+        source: Source,
+        home: Option<&Path>,
+    ) -> Result<Rule, String> {
+        let tools = tools_named(name).ok_or_else(|| unknown_tool(name))?;
+        let kind = PatternKind::of(&tools)?;
+        let patterns = match pattern {
+            Some(text) => {
+                let pattern = Pattern::parse(text, kind, home)?;
+                if action == Action::Allow
+                    && let Pattern::Command(c) = &pattern
+                    && c.is_pipeline()
+                {
+                    return Err(format!(
+                        "pattern `{text}`: `|` is only allowed in deny and ask rules"
+                    ));
+                }
+                vec![pattern]
+            }
+            None => Vec::new(),
+        };
+        Ok(Rule {
+            action,
+            tools,
+            label: name.to_owned(),
+            patterns,
+            except: Vec::new(),
+            message: None,
+            source,
+        })
+    }
+
     /// The rule without its action: `run_command(cargo test)`.
     pub fn notation(&self) -> String {
         if self.patterns.is_empty() {
@@ -403,6 +459,9 @@ pub struct ExtraDir {
 pub struct Permissions {
     /// Tool keys set in a file; other tools use their default action.
     tools: Vec<(Tool, Action)>,
+    /// Tool keys of the project file: an agent's tool default cannot be
+    /// looser than these (RFC 0036).
+    project_tools: Vec<(Tool, Action)>,
     /// The rules of the user and project files, in order.
     pub rules: Vec<Rule>,
     /// The built-in rules, after `builtin_except`; checked with the others.
@@ -428,6 +487,36 @@ impl Permissions {
             Some(entry) => entry.1 = action,
             None => self.tools.push((tool, action)),
         }
+    }
+
+    /// These permissions while an agent runs (RFC 0036): its rules added,
+    /// checked with the others; its tool defaults replace the files' when
+    /// it is `trusted`, but a project file's stricter default still wins.
+    /// An agent that is not trusted only makes a default stricter.
+    pub fn with_agent(
+        &self,
+        defaults: &[(Tool, Action)],
+        rules: Vec<Rule>,
+        trusted: bool,
+    ) -> Permissions {
+        let mut out = self.clone();
+        for (tool, action) in defaults {
+            let action = if trusted {
+                let project = self
+                    .project_tools
+                    .iter()
+                    .filter(|(t, _)| t == tool)
+                    .map(|(_, a)| *a)
+                    .max()
+                    .unwrap_or(Action::Allow);
+                (*action).max(project)
+            } else {
+                self.action(*tool).max(*action)
+            };
+            out.set(*tool, action);
+        }
+        out.rules.extend(rules);
+        out
     }
 
     /// From the user file.
@@ -511,6 +600,7 @@ impl Permissions {
                 ));
             } else {
                 self.set(tool, self.action(tool).max(action));
+                self.project_tools.push((tool, action));
             }
         }
         for (name, value, denied) in [
@@ -1082,6 +1172,18 @@ mod tests {
         };
         assert_eq!(project.to_string(), ".codeagent/config.toml:3");
         assert_eq!(Source::Session.to_string(), "session");
+        let agent = Source::Agent {
+            name: "analyst".into(),
+            file: Some(PathBuf::from("/ws/.opencode/agents/analyst.md")),
+            line: Some(9),
+        };
+        assert_eq!(agent.to_string(), "agent analyst, analyst.md:9");
+        let plan = Source::Agent {
+            name: "plan".into(),
+            file: None,
+            line: None,
+        };
+        assert_eq!(plan.to_string(), "agent plan");
     }
 
     #[test]

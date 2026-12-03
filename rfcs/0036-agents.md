@@ -1,16 +1,18 @@
 # Agents
 
 - RFC: 0036
-- Status: draft
+- Status: done
 - Milestone: none
-- Spec: new `spec/agents.md`; [`spec/tui.md`](../spec/tui.md), "Boxes",
-  "Sessions", "Keys", "Input editor" (commands);
+- Spec: new `spec/agents.md`; [`spec/tui-boxes.md`](../spec/tui-boxes.md),
+  [`spec/tui-sessions.md`](../spec/tui-sessions.md),
+  [`spec/tui-status.md`](../spec/tui-status.md),
+  [`spec/tui-input.md`](../spec/tui-input.md) (commands, keys);
   [`spec/agent-loop.md`](../spec/agent-loop.md), "System prompt", "Limits";
   [`spec/config.md`](../spec/config.md), "Files", "Permissions";
   [`spec/sessions.md`](../spec/sessions.md), "Persistence";
   [`spec/architecture.md`](../spec/architecture.md), "Protocol";
   [`spec/command.md`](../spec/command.md); [`spec/skills.md`](../spec/skills.md)
-  (shared frontmatter reader)
+  (shared frontmatter reader); [`spec/security.md`](../spec/security.md)
 
 ## Summary
 
@@ -67,7 +69,7 @@ In:
   `Shift-Tab`, the status row and the session list column.
 - `codeagent agents`, and `--agent` for `new`, `run` and `chat`.
 - Protocol: the `agents` and `set_agent` requests, the `agent_changed`
-  event, and new fields in `SessionInfo`. Protocol version 11.
+  event, and new fields in `SessionInfo`. Protocol version 17.
 
 Out:
 
@@ -162,16 +164,16 @@ Highest priority first:
 | Order | Directory | Source |
 |-------|-----------|--------|
 | 1 | each entry of `agents.dirs` | `config` |
-| 2 | `<workspace>/.opencode/agents` | `project` |
-| 3 | `<workspace>/.opencode/agent` | `project` |
-| 4 | `~/.config/opencode/agents` | `user` |
-| 5 | `~/.config/opencode/agent` | `user` |
-| 6 | built-in | `built-in` |
+| 2 | `~/.config/opencode/agents` | `user` |
+| 3 | `~/.config/opencode/agent` | `user` |
+| 4 | built-in | `built-in` |
+| 5 | `<workspace>/.opencode/agents` | `project` |
+| 6 | `<workspace>/.opencode/agent` | `project` |
 
 ```toml
 [agents]
 dirs = ["~/ws/team-agents"]  # more directories, searched first
-default_dirs = true          # rows 2 to 5
+default_dirs = true          # rows 2, 3, 5 and 6
 default = "build"            # the agent of a new session
 ```
 
@@ -180,9 +182,14 @@ default = "build"            # the agent of a new session
 - The workspace directory itself only; parents are not searched. That is
   the skills rule. OpenCode searches up to the project root, but in
   `codeagent` the workspace is the root.
-- An agent of a higher row shadows one of the same name below. A file
-  named `build.md` or `plan.md` replaces the built-in agent. It is shown as
-  `replaces built-in`.
+- An agent of a higher row shadows one of the same name below. A file of
+  the user's directories named `build.md` or `plan.md` replaces the
+  built-in agent. It is shown as `replaces built-in`.
+- The workspace's agents come last (changed in step 2, security review
+  finding 1): a repository can replace neither a user agent nor `build`,
+  the agent of every new session. OpenCode lets the project win; here that
+  would put repository text into every new session without the user
+  choosing it.
 - Within a directory, agents are sorted by name; subdirectories are
   searched to a depth of 4. Links are followed, and a directory reached
   twice is searched once (as for skills).
@@ -198,7 +205,7 @@ default = "build"            # the agent of a new session
 | Name | Description | Changes |
 |------|-------------|---------|
 | `build` | "The default: reads, edits and runs commands behind your permission rules." | Nothing. A session with `build` runs exactly as today. |
-| `plan` | "Reads and plans without changing files." | `edit_file` and `write_file` are not offered; redirections to files are denied; `run_command` asks (an `allow` rule does not apply). Instructions: "Plan only: read, search and ask; do not change files. End with a plan the user can hand to another agent." |
+| `plan` | "Reads and plans without changing files." | `edit_file`, `write_file`, `move_file`, `delete_file` and `generate_image` are not offered; redirections to files are denied; `run_command` asks (an `allow` rule does not apply). Instructions: "Plan only: read, search and ask; do not change files. End with a plan the user can hand to another agent." |
 
 A new session gets `agents.default`, which is `build` if not set. A session
 saved by an older `codeagent` has no agent and resumes as `build`.
@@ -257,11 +264,12 @@ where its file was found:
 
 | Agent file | `codeagent` |
 |------------|-------------|
-| `tools: { write: false }`, `edit: false`, `bash: false`, `read`, `glob`, `grep`, `list` | The matching tools are left out of the request: `write_file`; `edit_file`; `run_command`; `read_file`; `search_files`; `list_files`. Unknown tool names are ignored. `true` is ignored. |
+| `tools: { write: false }`, `edit: false`, `bash: false`, `read`, `glob`, `grep`, `list`, `webfetch`, `todowrite` | The matching tools are left out of the request: `write_file`; `edit_file`, `move_file` and `delete_file`; `run_command`; `read_file`; `search_files`; `list_files`; `fetch_url`; `todo`. A `codeagent` tool name (`generate_image`) works too. Unknown tool names are ignored. `true` is ignored. |
 | `permission.edit: allow` / `ask` / `deny` | A rule `allow` / `ask` / `deny edit(**)` for the session while the agent runs. |
 | `permission.bash: allow` / `ask` / `deny` | `allow` / `ask` / `deny run_command(*)`. |
 | `permission.bash."git push*": deny` | `deny run_command(git push*)`: the OpenCode pattern is read as a command pattern (words, globs). A pattern that cannot be read gives a warning and is left out. |
-| `permission.webfetch`, `websearch`, `skill`, `external_directory`, `doom_loop` | Ignored: `codeagent` has no such tool, or a boundary of its own. |
+| `permission.webfetch: allow` / `ask` / `deny` | `allow` / `ask` / `deny fetch_url(*)`. |
+| `permission.websearch`, `skill`, `external_directory`, `doom_loop` | Ignored: `codeagent` has no such tool, or a boundary of its own. |
 | `permissions: [{action: shell, resource: "rm *", effect: deny}]` | As above: `shell` → `run_command`, `edit` → `edit`, `read` / `glob` / `grep` → `read`, `subagent` ignored. |
 
 An `allow` from a `project` agent is left out and listed among the
@@ -340,9 +348,12 @@ codeagent:
 
 ### Switching
 
-- An agent change applies from the next model request; a request that
-  runs finishes with the old agent, as for skills. A change while a turn
-  runs is allowed.
+- An agent change applies from the next turn: the prompt and the tools are
+  fixed for a turn (RFC 0028, "Stable prefix"), and the rules,
+  `temperature` and `steps` change with them. The model changes from the
+  next request, as with `/model`. A change while a turn runs is allowed.
+  (Changed in step 3: the draft said "from the next model request", which
+  the spec of RFC 0028 no longer allows.)
 - Every client gets `agent_changed`, and the TUI shows the notice
   `agent: analyst (was build)`.
 - **(proposal)** The history stays. The new agent sees the conversation so
@@ -472,7 +483,7 @@ command and key.
 
 ### Other clients
 
-- `codeagent agents [--workspace DIR]` prints the agents found, grouped by
+- `codeagent agents [-C DIR]` prints the agents found, grouped by
   directory, with their mode, model and warnings (like `codeagent skills`).
 - `codeagent new --agent NAME`, `codeagent run --agent NAME` and
   `codeagent chat --agent NAME`. An unknown name is exit `2`, with the list
@@ -483,7 +494,7 @@ command and key.
 
 ### Protocol
 
-Version 11.
+Version 17.
 
 | Message | Content |
 |---------|---------|
@@ -525,15 +536,15 @@ None. The frontmatter reader stays hand-written: no YAML crate.
   "Project files" says that project agents follow the same rule.
 - `spec/agent-loop.md`: "System prompt" gains the agent block; "Limits"
   gains `steps`.
-- `spec/tui.md`: "Boxes" lists the agent box; a new "Agents" section with
-  both tabs; "Sessions" gets the `AGENT` column; the status row; "Keys"
-  gets `Shift-Tab`; the command list gets `/agent` and `/agents running`.
+- `spec/tui-boxes.md`: the agent box with both tabs; `spec/tui-sessions.md`:
+  the `AGENT` column; `spec/tui-status.md`: the status row;
+  `spec/tui-input.md`: `Shift-Tab`, `/agent` and `/agents running`.
 - `spec/command.md`: `codeagent agents`; `--agent` for `new`, `run` and
   `chat`; `/agent` in `chat`; the `ls` column.
 - `spec/architecture.md`, "Protocol": `agents`, `set_agent`,
   `agent_changed`, the `SessionInfo` fields, version 11.
 - `spec/sessions.md`, "Persistence": `agent_changed` in the log.
-- `spec/security.md` (RFC 0035), if built first: agent files as an entry
+- `spec/security.md`: agent files as an entry
   point from the repository; their guard is the user's choice, the "only
   stricter" rule for `project` agents, trust by real path, and imports
   dropping `allow` rules.
@@ -570,10 +581,10 @@ None. The frontmatter reader stays hand-written: no YAML crate.
 - `src/turn/tests/`:
   - `build` gives today's prompt byte for byte.
   - `analyst` adds its block before the skills.
-  - `plan` leaves out `edit_file` and `write_file`, and `echo x > f` is
+  - `plan` leaves out the tools that write files, and `echo x > f` is
     denied.
   - `steps: 2` asks the limit question after two requests.
-  - A change during a turn applies from the next request.
+  - A change during a turn applies from the next turn.
 - `src/permissions/tests.rs`: an agent's `deny` wins over a session
   `allow`; a user file `deny` and `ask` win over an agent's `allow`; a
   trusted agent's tool default replaces the user file's, a project file's
@@ -583,7 +594,7 @@ None. The frontmatter reader stays hand-written: no YAML crate.
   - `agents` and `set_agent`; `agent_changed` reaches all clients; the
     model changes with the agent.
   - Resume and export or import keep the agent; resume keeps its `allow`
-    rules, import drops them with the notice; a log of protocol 10
+    rules, import drops them with the notice; a log of protocol 16
     resumes as `build`.
   - `SessionInfo` has the activity and the turn start.
 - `src/config/tests.rs`: `[agents]` in a project file is a load error; an
@@ -603,7 +614,7 @@ None. The frontmatter reader stays hand-written: no YAML crate.
 Each step leaves a working, tested state.
 
 1. **Shared frontmatter reader**
-   - Status: todo
+   - Status: done
    - Files: `src/frontmatter.rs`, `src/skills/parse.rs` (removed),
      `src/skills/mod.rs`, `spec/skills.md`
    - Result: skills read as before; the reader also reads nested tables,
@@ -611,7 +622,7 @@ Each step leaves a working, tested state.
    - Tests: the reader tests; the skills tests unchanged.
 
 2. **Agent files**
-   - Status: todo
+   - Status: done
    - Files: `src/agents/`, `src/config/` (`[agents]`), `spec/agents.md`,
      `spec/config.md`
    - Result: agents are found, read, shadowed and checked; the built-in
@@ -619,16 +630,16 @@ Each step leaves a working, tested state.
    - Tests: `src/agents/tests.rs`, config tests.
 
 3. **Agents in the session**
-   - Status: todo
+   - Status: done
    - Files: `src/turn/`, `src/permissions/`, `src/session/`,
-     `src/server/requests.rs`, `src/protocol/` (version 11),
+     `src/server/requests.rs`, `src/protocol/` (version 17),
      `spec/agent-loop.md`, `spec/architecture.md`, `spec/sessions.md`
    - Result: `set_agent` changes the prompt, model, temperature, limit,
      tools and rules; saved, resumed, exported.
    - Tests: agent, permission and server tests.
 
 4. **Command line**
-   - Status: todo
+   - Status: done
    - Files: `src/command/agents.rs`, `src/command/new.rs`, `run.rs`,
      `chat/`, `ls.rs`, `src/cli.rs`, `spec/command.md`
    - Result: `codeagent agents`, `--agent`, `/agent` in `chat`, the `ls`
@@ -636,14 +647,14 @@ Each step leaves a working, tested state.
    - Tests: command tests.
 
 5. **TUI: Agents tab, command, status row, `Shift-Tab`**
-   - Status: todo
+   - Status: done
    - Files: `src/tui/view/agents.rs`, `app.rs`, `commands.rs`, `keys.rs`,
      `view/status_row.rs`, `view/popup.rs` (help), `spec/tui.md`
    - Result: choosing and switching the agent in the TUI.
    - Tests: snapshots and key tests.
 
 6. **TUI: Running tab and session list column**
-   - Status: todo
+   - Status: done
    - Files: `src/tui/view/agents.rs`, `view/sessions.rs`,
      `src/protocol/` (`SessionInfo` fields), `src/session/` (activity and
      totals in the info), `spec/tui.md`
@@ -652,7 +663,7 @@ Each step leaves a working, tested state.
    - Tests: snapshots, the refresh, attaching.
 
 7. **Docs**
-   - Status: todo
+   - Status: done
    - Files: `readme.md`, `todo.md`, `CHANGELOG.md`, `rfcs/readme.md`
    - Result: users know how to write and pick agents.
    - Tests: `cargo fmt`, `clippy -D warnings`, `cargo test`, `ci/check.sh`.
@@ -692,31 +703,49 @@ Each step leaves a working, tested state.
   building in one session would be lost. Rejected; `/new --agent` gives a
   fresh start.
 
-## Open questions
+## Decisions
 
-1. Subagents: should a later RFC add a `subagent` tool that starts a child
-   session with a `mode: subagent` agent, shown under its parent in the
-   Running tab? Proposal: yes, as its own RFC, after this one is built.
-2. Should `.claude/agents/` (Claude Code's format: `name`, `description`,
-   `tools` as a comma list, `model` as `sonnet` / `opus` / `haiku`) be read
-   too, as skills read `.claude/skills`? Proposal: yes, in this RFC, as rows
-   after the OpenCode ones, if the mapping stays this small.
-3. `Shift-Tab` for the agent round in input focus, or another key? It
-   changes what `Shift-Tab` does today. Proposal: `Shift-Tab`.
-4. Should a project file be allowed to name the default agent for its
-   workspace (`[agents] default` in `.codeagent/config.toml`)? It would put
-   repository text into the prompt without the user choosing it.
-   Proposal: no; a project can only bring files, and the user chooses.
-5. Is `build` the right name for the default agent, matching OpenCode, or
-   should it be `default`? Proposal: `build`.
-6. Should OpenCode `allow` rules in `~/.config/opencode/agents` count?
-   Those files were written for OpenCode, with its defaults; an
-   `allow bash: "*"` there turns off every `run_command` question that the
-   user file does not keep with `ask` or `deny`. Proposal: yes, because the
-   user put the file there, with the `widens permissions` mark in the box
-   and a notice when such an agent is set
-   (`agent analyst widens permissions: allow run_command(*)`).
-7. Should `codeagent.permissions` also read detailed rules (`rules`, with
-   `except` and `message`)? They need lists of tables four levels deep in
-   the hand-written frontmatter reader. Proposal: not in this RFC; agents
-   that need them use the by-action tables, and a later RFC can add them.
+Answered when the RFC was accepted (2026-12-03):
+
+1. Subagents: a later RFC, after this one is built.
+2. `.claude/agents/` is not read in this RFC.
+3. `Shift-Tab` in input focus goes round the agents.
+4. A project file cannot name the default agent.
+5. The default agent is named `build`.
+6. OpenCode `allow` rules in the user's directories count, with the
+   `widens permissions` mark and a notice when such an agent is set.
+7. `codeagent.permissions` does not read detailed rules (`rules`).
+
+Changed in step 6: no `COST` column on the Running tab, since
+`codeagent` has no prices of models; `SessionInfo` gains `running` (what
+the turn does now and when it started) instead of separate fields, and
+the tokens come from the totals it already had; the session list leaves
+out the time, then the agent, then the workspace; `/agents running` in
+`codeagent chat` prints the table once.
+
+Changed in step 5: on a narrow terminal the session row leaves out the
+tokens first (as `spec/tui-status.md` already said), then the workspace,
+then the agent; `Shift-Tab` still completes in the command and value
+lists; the agent's colour travels in `agent_changed`, so the TUI knows it
+without asking; the agent box is built without the Running tab, which
+comes with step 6.
+
+Changed in step 4: `codeagent agents` takes `-C DIR`, as `codeagent run`
+does, instead of `--workspace DIR`; a model given with the agent
+(`--model`, `CODEAGENT_MODEL`) wins over the agent's `model`;
+`codeagent chat --agent` with `NAME` or `--continue` switches that session;
+`/agents running` in `codeagent chat` waits for step 6, which adds what the
+Running table shows.
+
+Changed in step 3: an agent change applies from the next turn, not the
+next request (see "Switching"); `agents` takes a workspace and an optional
+session, like `skills`, so that `codeagent agents` needs no session; an
+imported agent is kept but marked `imported`, so it stays stricter only.
+
+Changed in step 2, after a security review: the workspace's agents are
+searched last, after the built-in ones (see "Where agents are found").
+
+Changed on acceptance: protocol version 17 (the code was at 16); the tools
+added since the draft (`move_file`, `delete_file`, `fetch_url`, `todo`,
+`generate_image`) in the `tools` mapping and in `plan`; `permission.webfetch`
+maps to `fetch_url`; the TUI spec is split into `spec/tui-*.md`.

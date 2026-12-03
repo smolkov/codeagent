@@ -5,7 +5,9 @@ Token counters and the status box. Part of the [TUI](tui.md) specification.
 ## Token counters
 
 The session row ends with the tokens the session has used. They are the first
-thing cut on a narrow terminal, and left out until the first `usage` event.
+thing left out on a narrow terminal, then the workspace, then the agent;
+what is still too long is cut at the end with `…`. The tokens are left out
+until the first `usage` event.
 
 - **Input** and **output** are the sums over all requests of the session.
   Input counts the history again with every request, because that is what is

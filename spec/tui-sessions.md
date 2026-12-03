@@ -14,11 +14,11 @@ name:
 
 ```
 ┌ Sessions ────────────────────────────────────────────────────────────────────┐
-│       NAME       WORKSPACE     MODEL             STATE      USED             │
-│     ✓ project    ~/ws/project  anthropic/sonnet  working    12m              │
-│ ▶ ■   project-2  ~/ws/project  local/qwen        idle       2h               │
-│       docs       ~/ws/docs     anthropic/opus    ● waiting  3m               │
-│   ■   old        ~/ws/old      anthropic/sonnet  saved      12d              │
+│       NAME       AGENT    WORKSPACE     MODEL             STATE      USED    │
+│     ✓ project    build    ~/ws/project  anthropic/sonnet  working    12m     │
+│ ▶ ■   project-2  plan     ~/ws/project  local/qwen        idle       2h      │
+│       docs       analyst  ~/ws/docs     anthropic/opus    ● waiting  3m      │
+│   ■   old        build    ~/ws/old      anthropic/sonnet  saved      12d     │
 │                                                                              │
 │ 2 marked                                                                     │
 │ Enter attach ─ Space mark ─ a all ─ d delete ─ / filter ─ n new ─ r rename … │
@@ -33,7 +33,8 @@ name:
   from an older server without it, since it was created).
 - It asks the server for the sessions when it opens and every 2 s while open;
   the selection stays on the same session.
-- On a narrow terminal the time, then the workspace, are left out; the key
+- `AGENT` is the session's agent (see [`agents.md`](agents.md)).
+- On a narrow terminal the time, then the agent, then the workspace, are left out; the key
   line leaves out `a all` first, then `r rename`, then `n new`.
 - A question that opens in the attached session closes the list: keys belong to
   the prompt bar then.

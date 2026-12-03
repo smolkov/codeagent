@@ -2,6 +2,7 @@
 //! notices, questions and answers read as lines. Used by `codeagent run` and
 //! `codeagent chat`.
 
+pub mod agents;
 pub mod ansi;
 mod asker;
 mod conversation;

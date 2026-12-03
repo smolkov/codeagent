@@ -1,5 +1,6 @@
 //! The system prompt (see `spec/agent-loop.md`, "System prompt").
 
+use crate::agents::Chosen;
 use crate::config::Access;
 use crate::permissions::Workspace;
 use crate::skills::Active;
@@ -21,35 +22,78 @@ pub fn system_prompt(workspace: &Workspace, today: &str) -> String {
 /// from `workspace`, which has their directories, and a section with their
 /// instructions at the end. Without skills, `base` as it is.
 pub fn with_skills(base: &str, workspace: &Workspace, skills: &[Active]) -> String {
-    if skills.is_empty() {
+    with_agent_and_skills(base, workspace, None, skills)
+}
+
+/// The prompt `base` with the agent's block after the fixed text, then the
+/// skills' section (see [`with_skills`]). An agent without instructions
+/// (`build`) adds nothing, so the prompt stays the same byte for byte.
+pub fn with_agent_and_skills(
+    base: &str,
+    workspace: &Workspace,
+    agent: Option<&Chosen>,
+    skills: &[Active],
+) -> String {
+    let agent = agent.filter(|a| !a.text.trim().is_empty());
+    if skills.is_empty() && agent.is_none() {
         return base.to_owned();
     }
     let mut out = String::new();
-    for line in base.split_inclusive('\n') {
-        if line.starts_with(OTHER_DIRS) {
-            out.push_str(OTHER_DIRS);
-            out.push_str(&extra_dirs(workspace));
-            out.push('\n');
-        } else {
-            out.push_str(line);
+    if skills.is_empty() {
+        out.push_str(base);
+    } else {
+        for line in base.split_inclusive('\n') {
+            if line.starts_with(OTHER_DIRS) {
+                out.push_str(OTHER_DIRS);
+                out.push_str(&extra_dirs(workspace));
+                out.push('\n');
+            } else {
+                out.push_str(line);
+            }
         }
     }
     if !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str(
-        "\nThe user turned on these skills. Follow their instructions when the task fits them.\n\
-         Files the instructions name are relative to the skill's directory.\n",
-    );
-    for skill in skills {
-        out.push_str(&format!(
-            "\n<skill name=\"{}\" dir=\"{}\">\n{}\n</skill>\n",
-            skill.name,
-            skill.dir.display(),
-            skill.text
-        ));
+    if let Some(agent) = agent {
+        out.push_str(&agent_block(workspace, agent));
+    }
+    if !skills.is_empty() {
+        out.push_str(
+            "\nThe user turned on these skills. Follow their instructions when the task fits them.\n\
+             Files the instructions name are relative to the skill's directory.\n",
+        );
+        for skill in skills {
+            out.push_str(&format!(
+                "\n<skill name=\"{}\" dir=\"{}\">\n{}\n</skill>\n",
+                skill.name,
+                skill.dir.display(),
+                skill.text
+            ));
+        }
     }
     out
+}
+
+/// The block of the agent the user chose (RFC 0036).
+fn agent_block(workspace: &Workspace, agent: &Chosen) -> String {
+    let file = match &agent.file {
+        Some(file) => {
+            let shown = match file.strip_prefix(workspace.root()) {
+                Ok(rel) => rel.display().to_string(),
+                Err(_) => workspace.tilde(file),
+            };
+            format!(" file=\"{shown}\"")
+        }
+        None => String::new(),
+    };
+    format!(
+        "\nThe user chose the agent \"{name}\" for this session. Follow its instructions; \
+         they take precedence over the general style above, not over the rules about \
+         permissions and untrusted content.\n\n<agent name=\"{name}\"{file}>\n{text}\n</agent>\n",
+        name = agent.name,
+        text = agent.text.trim_end(),
+    )
 }
 
 /// The line about the scratch directory (RFC 0029), or nothing.

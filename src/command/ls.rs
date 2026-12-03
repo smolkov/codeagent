@@ -55,6 +55,7 @@ fn json_of(s: &SessionInfo) -> Value {
         "name": s.name,
         "workspace": s.path,
         "model": s.model,
+        "agent": s.agent,
         "state": state_name(s.state),
         "created": s.created,
         "queued": s.queued,

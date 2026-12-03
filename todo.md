@@ -296,6 +296,27 @@ Milestones and their order: the "Next milestones" part below.
 - [x] `codeagent -c`, `codeagent chat -c`: the last session of the directory, or a
       new one with a note; `codeagent send -c`: fails without one.
 
+## Agents (RFC 0036)
+
+- [x] Shared frontmatter reader for skills and agents: nested tables,
+      lists, the wider closing line (step 1).
+- [x] Agent files: finding, keys, permissions, trust by real path, the
+      built-in `build` and `plan`, `[agents]` (step 2). The workspace's
+      agents are searched last (security review, finding 1).
+- [x] `codeagent skills` and `/skills` in `codeagent chat` clean text for
+      the terminal (security review, finding 2).
+- [x] Agents in the session: prompt, model, temperature, steps, tools,
+      rules; `agents`, `set_agent`, `agent_changed`; protocol 17 (step 3).
+- [x] Command line: `codeagent agents`, `--agent`, `/agent` in `chat`,
+      the `ls` column (step 4).
+- [x] TUI: the Agents tab, `/agent`, status row, `Shift-Tab` (step 5).
+- [x] TUI: the Running tab and the session list column; `/agents running`
+      in `codeagent chat` (step 6).
+- [ ] Prices of models, for a `COST` column on the Running tab.
+- [ ] Subagents (`mode: subagent`): a later RFC.
+- [ ] Claude Code agent files (`.claude/agents/`): not read yet.
+- [x] Docs (step 7).
+
 ## Skills (RFC 0023)
 
 - [x] `SKILL.md` format and checks; seven default directories and

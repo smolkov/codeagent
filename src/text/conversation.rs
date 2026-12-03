@@ -112,6 +112,9 @@ impl Conversation {
             SessionEvent::SkillsChanged { added, removed } => {
                 self.note(&crate::skills::change_text(added, removed))
             }
+            SessionEvent::AgentChanged { from, agent } => {
+                self.note(&terminal(&crate::agents::change_text(from, &agent.name)))
+            }
             SessionEvent::TodoChanged { items } => {
                 let separator = if self.unicode { "·" } else { "-" };
                 let line = terminal(&todo::change_line(items, separator)).into_owned();

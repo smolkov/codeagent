@@ -25,4 +25,4 @@ max_fps: Frames per second, 1 to 120
 Enter take - Esc back                                                           
 --------------------------------------------------------------------------------
   idle - /help - Ctrl-D detach                                                  
-  project - ~/ws/project - anthropic/sonnet - 1/1 - 0/200k
+  project - ~/ws/project - build - anthropic/sonnet - 1/1 - 0/200k

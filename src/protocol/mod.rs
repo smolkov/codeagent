@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 use crate::events::{Answer, Question, SessionEvent, State};
 
 /// The protocol version; a new message or event kind needs a new one.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 /// The longest message accepted, in bytes.
 pub const MAX_LINE: usize = 16 << 20;
@@ -108,6 +108,9 @@ pub enum Request {
         /// Skills to turn on (RFC 0023).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         skills: Vec<String>,
+        /// The agent (RFC 0036); `None` for `agents.default`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
     },
     List,
     Kill {
@@ -152,6 +155,19 @@ pub enum Request {
     SetSkills {
         session: String,
         names: Vec<String>,
+    },
+    /// The agents found for a workspace, and with `session` its agent
+    /// (RFC 0036).
+    Agents {
+        workspace: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    /// Sets a session's agent; a saved session is resumed. Answered like
+    /// `agents`.
+    SetAgent {
+        session: String,
+        name: String,
     },
     /// Makes an image with the session's image model and writes it to
     /// `path` in its workspace (`/image-gen`, RFC 0047): the user asked,
@@ -304,6 +320,9 @@ pub enum Payload {
         dropped_skills: Vec<String>,
         #[serde(default)]
         dropped_queued: usize,
+        /// `allow` rules and tool defaults of its agent left out (RFC 0036).
+        #[serde(default)]
+        dropped_agent_rules: usize,
     },
     Status(Status),
     SessionStatus {
@@ -318,6 +337,8 @@ pub enum Payload {
     },
     /// After `skills` and `set_skills`.
     Skills(Box<SkillsInfo>),
+    /// After `agents` and `set_agent` (RFC 0036).
+    Agents(Box<AgentsInfo>),
     Models {
         models: Vec<ModelInfo>,
         /// The user config file the server reads.
@@ -396,6 +417,167 @@ pub struct SkillsInfo {
     /// The server's home directory, to show paths as `~/…`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<PathBuf>,
+}
+
+/// The agents found for a workspace (RFC 0036).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentsInfo {
+    /// In order of priority, the shadowed ones too.
+    pub agents: Vec<AgentInfo>,
+    /// The directories searched, in order of priority.
+    pub dirs: Vec<PathBuf>,
+    /// Skipped files and keys left out, one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// The session's agent, when a session was named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<CurrentAgent>,
+    /// The server's home directory, to show paths as `~/…`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<PathBuf>,
+}
+
+/// An agent found, or built in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub name: String,
+    pub description: String,
+    pub mode: crate::agents::Mode,
+    pub source: crate::agents::Source,
+    /// `None` when built in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    /// `provider/model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Tools not offered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// Tool defaults and rules as text: `run_command = ask`,
+    /// `deny edit(**)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub widens: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub replaces_builtin: bool,
+    /// Where the agent of the same name that wins is, or `built-in`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowed_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// The agent of a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurrentAgent {
+    pub name: String,
+    pub source: crate::agents::Source,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    /// Its file has other instructions or rules now than the session uses.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub changed_on_disk: bool,
+    /// Not found any more under its name where it was.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub missing: bool,
+}
+
+impl AgentsInfo {
+    /// The round of `Shift-Tab`, as `Found::round` makes it: the built-in
+    /// agents first, then the found ones; not shadowed, not subagents, not
+    /// hidden.
+    pub fn round(&self) -> Vec<&str> {
+        let listed = |a: &&AgentInfo| {
+            a.shadowed_by.is_none() && a.mode != crate::agents::Mode::Subagent && !a.hidden
+        };
+        let builtin = |a: &&AgentInfo| a.source == crate::agents::Source::BuiltIn;
+        let first = self.agents.iter().filter(listed).filter(builtin);
+        let rest = self.agents.iter().filter(listed).filter(|a| !builtin(a));
+        first.chain(rest).map(|a| a.name.as_str()).collect()
+    }
+
+    /// The agent after `current` in [`AgentsInfo::round`], round the end;
+    /// the first one when `current` is not in it. `None` without agents.
+    pub fn next_after(&self, current: &str) -> Option<&str> {
+        let round = self.round();
+        let next = match round.iter().position(|n| *n == current) {
+            Some(at) => round.get(at + 1).or(round.first()),
+            None => round.first(),
+        };
+        next.copied()
+    }
+
+    /// The agent of that name that can be set: not shadowed, not a
+    /// subagent. Hidden ones count.
+    pub fn get(&self, name: &str) -> Option<&AgentInfo> {
+        self.agents.iter().find(|a| {
+            a.name == name && a.shadowed_by.is_none() && a.mode != crate::agents::Mode::Subagent
+        })
+    }
+
+    /// The answer for `found`, with the session's agent when there is one
+    /// (`None` in `current`: no session named; `Some(None)`: `build`).
+    pub fn new(
+        found: &crate::agents::Found,
+        current: Option<Option<&crate::agents::Chosen>>,
+        home: Option<&std::path::Path>,
+    ) -> AgentsInfo {
+        let agents = found
+            .agents
+            .iter()
+            .map(|a| {
+                let defaults = a
+                    .defaults
+                    .iter()
+                    .map(|(tool, action)| format!("{} = {action}", tool.name()));
+                AgentInfo {
+                    name: a.name.clone(),
+                    description: a.description.clone(),
+                    mode: a.mode,
+                    source: a.source,
+                    file: a.file.clone(),
+                    model: a.model.as_ref().map(ToString::to_string),
+                    tools: a.tools_off.clone(),
+                    rules: defaults
+                        .chain(a.rules.iter().map(ToString::to_string))
+                        .collect(),
+                    hidden: a.hidden,
+                    widens: a.widens,
+                    replaces_builtin: a.replaces_builtin,
+                    shadowed_by: a.shadowed_by.clone(),
+                    color: a.color.clone(),
+                }
+            })
+            .collect();
+        let current = current.map(|chosen| {
+            let build = crate::agents::Chosen::build();
+            let chosen = chosen.unwrap_or(&build);
+            let now = found.get(&chosen.name);
+            let same_place = now.is_some_and(|a| a.file == chosen.file);
+            CurrentAgent {
+                name: chosen.name.clone(),
+                source: chosen.source,
+                file: chosen.file.clone(),
+                changed_on_disk: same_place
+                    && now.is_some_and(|a| {
+                        let mut fresh = a.chosen();
+                        fresh.imported = chosen.imported;
+                        &fresh != chosen
+                    }),
+                missing: !same_place,
+            }
+        });
+        AgentsInfo {
+            agents,
+            dirs: found.dirs.iter().map(|d| d.path.clone()).collect(),
+            warnings: found.all_warnings(),
+            current,
+            home: home.map(std::path::Path::to_path_buf),
+        }
+    }
 }
 
 /// A skill found on disk.
@@ -549,6 +731,26 @@ pub struct SessionInfo {
     /// The scratch directory (RFC 0029), when it exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tmp: Option<PathBuf>,
+    /// The session's agent (RFC 0036); empty from an older server.
+    #[serde(default)]
+    pub agent: String,
+    /// What a session in a turn does now (RFC 0036); `None` when idle or
+    /// saved, and from an older server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<RunningInfo>,
+}
+
+/// What a session in a turn does now, for the Running tab of the agent
+/// box (RFC 0036).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningInfo {
+    /// When the turn started, in milliseconds since 1970; `None` when the
+    /// log has no time for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_started: Option<u64>,
+    /// `thinking`, `writing`, `retrying (2/3)` or the running tool with its
+    /// summary: `read_file src/io.c`. An open question is in `question`.
+    pub activity: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

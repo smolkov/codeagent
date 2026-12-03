@@ -8,6 +8,7 @@
 # User interface
 
 - [Commands](command.md)
+  - [codeagent chat](command-chat.md)
 - [TUI](tui.md)
   - [Sessions](tui-sessions.md)
   - [Conversation](tui-conversation.md)
@@ -35,4 +36,5 @@
   - [Images](tools-images.md)
   - [Questions, tasks and reports](tools-model.md)
 - [Skills](skills.md)
+- [Agents](agents.md)
 - [Context]()

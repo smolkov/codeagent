@@ -94,6 +94,8 @@ fn info() -> SessionInfo {
         question: None,
         usage: Default::default(),
         tmp: None,
+        running: None,
+        agent: "build".into(),
     }
 }
 
@@ -331,6 +333,7 @@ use crate::config::edit::Setting;
 // The topics, one module each; their helpers are shared through these
 // imports (see `AGENTS.md`, keep test files small).
 mod activity;
+mod agents;
 mod boxes;
 mod calls;
 mod clicks;
@@ -348,6 +351,8 @@ mod tasks;
 
 #[allow(unused_imports)]
 use activity::*;
+#[allow(unused_imports)]
+use agents::*;
 #[allow(unused_imports)]
 use boxes::*;
 #[allow(unused_imports)]

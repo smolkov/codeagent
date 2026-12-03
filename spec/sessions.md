@@ -291,7 +291,7 @@ call fails (see [`tools-files.md`](tools-files.md), "edit_file").
 | Client | Shows a question as | Answers with |
 |--------|---------------------|--------------|
 | TUI | Expanded tool call and prompt bar (see [`tui-questions.md`](tui-questions.md), "Permission prompts"); a question from the model as a box ("Questions from the model"). | Keys `y`, `a`, `n`, `e`, `Esc`; in the box, the option keys. |
-| Terminal: `codeagent chat` | In the conversation with the session, or alone with `--questions`: the fields as text, the diff or command, and a numbered list of choices (see [`command.md`](command.md)); a question from the model one question after another with numbered options. | A line on standard input, or options for scripts. |
+| Terminal: `codeagent chat` | In the conversation with the session, or alone with `--questions`: the fields as text, the diff or command, and a numbered list of choices (see [`command-chat.md`](command-chat.md)); a question from the model one question after another with numbered options. | A line on standard input, or options for scripts. |
 | Terminal: `codeagent run` | The same text on standard error, when standard input is a terminal. | A line on standard input. |
 | Web UI (later) | A page with the same fields. | The same answers. |
 
@@ -342,6 +342,12 @@ also queued messages; the values stay in the server's memory only.
   The session's active skills are rebuilt from the `skills_changed` events of
   `events.jsonl`, with the text saved in them (see [`skills.md`](skills.md),
   "Saving"); a log of an older `codeagent` has none. The format stays `1`.
+
+  The session's agent is the one of the last `agent_changed` event, with
+  the text and rules saved in it (see [`agents.md`](agents.md), "Saving");
+  a log without one runs `build`. `session.json` has the agent's name, for
+  the session list; it is left out for `build` and missing in a file of an
+  older `codeagent`. The format stays `1`.
 
   The configuration is not saved: it is read again on resume. One JSON
   value per line; a last line cut by a crash is left out when loading. A
@@ -414,7 +420,9 @@ also queued messages; the values stay in the server's memory only.
   (`skills_changed` events) and queued messages are left out and named the
   same way: a skill's text is trusted as the user's and its directory
   becomes readable, and a queued message would start a turn as soon as the
-  session resumes (RFC 0048). Use them to
+  session resumes (RFC 0048). The session's agent (`agent_changed`
+  events) is kept, but without its `allow` rules and `allow` tool
+  defaults, and it can only make permissions stricter (RFC 0036). Use them to
   archive a session or move it to another machine.
 
 ## Open questions

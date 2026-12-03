@@ -35,7 +35,9 @@ TUI settings and themes are personal, so they are only allowed in the user
 file too; a project file with `[tui]` or `[themes]` is rejected the same way.
 So is a project file with `[skills]`: a path in it would let a repository
 put files from anywhere on the machine into the prompt and make them
-readable for the model (see [Skills](#skills)). `[history]` changes what
+readable for the model (see [Skills](#skills)). So is a project file with
+`[agents]`: a repository may bring agent files, but it cannot choose which
+one runs (see [Agents](#agents)). `[history]` changes what
 the model sees of its own work, so it is the user's too, and so is
 `[session]`, which decides where the model may write without asking.
 `[run_command]` and `[sandbox]` decide what commands get and may do, so a
@@ -378,6 +380,11 @@ For a call:
 5. Otherwise the tool's default action.
 
 The built-in rules (see below) are checked with the others, in step 2.
+So are the rules of the session's agent ([`agents.md`](agents.md),
+"Permissions"), with the source `agent NAME` and its file and line: an
+agent's `allow` never overrides a `deny` or `ask` of a file, and an agent's
+`deny` and `ask` win over every `allow`. Agent files in the workspace
+follow the rule of project files below: only stricter.
 
 Rules from the action tables and detailed rules, and the rules of the user
 and the project file, are all checked together; their order in the files does not matter. To make an
@@ -551,6 +558,10 @@ repository:
 
 An `except` in a project file only narrows that file's own rule; it cannot
 lift a rule of the user file.
+
+Agent files in the workspace follow the same rule: their `allow` rules and
+`allow` tool defaults are left out with a warning (see
+[`agents.md`](agents.md), "Permissions").
 
 ### Who answers
 
@@ -823,6 +834,32 @@ default_dirs = true
 - `default_dirs = false` searches only `dirs`. With `true`, the workspace's
   own skill directories are searched too, although a project file may not
   have `[skills]`.
+
+## Agents
+
+Where agents are found, and the agent of a new session (see
+[`agents.md`](agents.md)). User file only: a repository may bring agent
+files, but it cannot choose which one runs.
+
+```toml
+[agents]
+# More directories with agents, searched before the default ones. Absolute,
+# or starting with ~/. An agent here wins over one of the same name elsewhere.
+dirs = ["~/ws/team-agents"]
+
+# Search OpenCode's directories, in the home directory and in the
+# workspace. Default: true.
+default_dirs = true
+
+# The agent of a new session. Default: "build".
+default = "build"
+```
+
+- `dirs`: as `skills.dirs`. A directory that does not exist is a warning
+  when agents are listed, not a load error.
+- `default`: an agent name (`agents.md`, "Format"); another text is a load
+  error. A name that is not found is a warning when a session starts, and
+  `build` is used.
 
 ## Tools
 

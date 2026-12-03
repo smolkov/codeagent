@@ -398,6 +398,8 @@ pub struct Config {
     pub lsp: Lsp,
     /// `[skills]`: where skills are found (RFC 0023).
     pub skills: Skills,
+    /// `[agents]`: where agents are found, and the default (RFC 0036).
+    pub agents: Agents,
     /// `[run_command] keep_env`: provider key variables commands keep
     /// (RFC 0035).
     pub keep_env: Vec<String>,
@@ -439,6 +441,30 @@ fn is_env_name(name: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `[agents]` of the user file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agents {
+    /// `dirs`: absolute, `~` expanded; searched first, in this order.
+    pub dirs: Vec<PathBuf>,
+    /// `default_dirs`: also search OpenCode's directories.
+    pub default_dirs: bool,
+    /// `default`: the agent of a new session.
+    pub default: String,
+}
+
+/// The agent of a new session when `agents.default` is not set.
+pub const DEFAULT_AGENT: &str = "build";
+
+impl Default for Agents {
+    fn default() -> Agents {
+        Agents {
+            dirs: Vec::new(),
+            default_dirs: true,
+            default: DEFAULT_AGENT.to_owned(),
+        }
+    }
 }
 
 /// `[skills]` of the user file.
@@ -850,6 +876,30 @@ fn build(
         }
     }
 
+    let mut agents = Agents::default();
+    if let Some(file) = user_file.agents {
+        agents.default_dirs = file.default_dirs.unwrap_or(true);
+        for dir in file.dirs.iter().flatten() {
+            match permissions::expand_dir(dir.get_ref(), env.home.as_deref()) {
+                Ok(path) => agents.dirs.push(path),
+                Err(message) => {
+                    errors.push(user.error(Some(dir.span()), Some("agents.dirs".into()), message))
+                }
+            }
+        }
+        if let Some(name) = file.default {
+            if crate::agents::valid_name(name.get_ref()) {
+                agents.default = name.get_ref().clone();
+            } else {
+                errors.push(user.error(
+                    Some(name.span()),
+                    Some("agents.default".into()),
+                    format!("`{}` is not an agent name", name.get_ref()),
+                ));
+            }
+        }
+    }
+
     let mut limits = Limits::default();
     if let Some(file) = &user_file.limits {
         limits.apply(user, file, false, &mut errors);
@@ -953,6 +1003,7 @@ fn build(
             ("tui", &file.tui),
             ("themes", &file.themes),
             ("skills", &file.skills),
+            ("agents", &file.agents),
             ("history", &file.history),
             ("session", &file.session),
             ("run_command", &file.run_command),
@@ -1037,6 +1088,7 @@ fn build(
             theme_warnings,
             lsp,
             skills,
+            agents,
             keep_env,
             sandbox,
             image_model,

@@ -369,7 +369,7 @@ fn a_skill_file_that_is_not_a_regular_file_is_a_warning() {
     fs::create_dir_all(dir.join("zero")).unwrap();
     std::os::unix::fs::symlink("/dev/zero", dir.join("zero/SKILL.md")).unwrap();
     fs::create_dir_all(dir.join("big")).unwrap();
-    fs::write(dir.join("big/SKILL.md"), vec![b'x'; parse::MAX_FILE + 10]).unwrap();
+    fs::write(dir.join("big/SKILL.md"), vec![b'x'; MAX_FILE + 10]).unwrap();
     let found = find_in(&p, &Skills::default());
     assert_eq!(found.names(), ["good"]);
     assert_eq!(
@@ -379,4 +379,68 @@ fn a_skill_file_that_is_not_a_regular_file_is_a_warning() {
             ".claude/skills/zero/SKILL.md: cannot read: not a regular file",
         ]
     );
+}
+
+fn parsed(text: &str) -> Parsed {
+    parse(text.as_bytes()).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+fn problem(text: &str) -> Problem {
+    parse(text.as_bytes()).unwrap_err()
+}
+
+#[test]
+fn the_name_the_description_and_the_body_are_read() {
+    let p = parsed(
+        "---\nname: release-check\ndescription: Steps before a release.\n---\n\n# Release\n",
+    );
+    assert_eq!(p.name.as_deref(), Some("release-check"));
+    assert_eq!(p.description, "Steps before a release.");
+    assert_eq!(p.body, "# Release");
+}
+
+#[test]
+fn a_block_description_becomes_one_line() {
+    let p = parsed(
+        "---\ndescription: >\n  Steps before\n  a release.\n\n  Use it often.\nname: x\n---\n",
+    );
+    assert_eq!(p.description, "Steps before a release. Use it often.");
+    let p = parsed("---\ndescription: |-\n  one\n  two\n---\n");
+    assert_eq!(p.description, "one two");
+}
+
+#[test]
+fn a_skill_with_other_keys_and_a_wide_closing_line_loads() {
+    let p = parsed(
+        "---\n\nname: a\nallowed-tools:\n- Read\nmetadata:\n  version: 1\n  tags: [x]\ndescription: D\n----------\nbody",
+    );
+    assert_eq!(p.description, "D");
+    assert_eq!(p.body, "body");
+}
+
+#[test]
+fn skill_problems() {
+    assert_eq!(problem("---\nname: a\n---\n").message, "no description");
+    assert_eq!(
+        problem("---\ndescription: \"\"\n---\n").message,
+        "no description"
+    );
+    // A description that is a table is no description.
+    assert_eq!(
+        problem("---\ndescription:\n  a: b\n---\n").message,
+        "no description"
+    );
+    let long = format!("---\ndescription: {}\n---\n", "x".repeat(1025));
+    assert!(problem(&long).message.contains("1024"));
+    assert!(parse(format!("---\ndescription: {}\n---\n", "x".repeat(1024)).as_bytes()).is_ok());
+}
+
+#[test]
+fn skill_names() {
+    for good in ["a", "release-check", "pdf2", &"x".repeat(64)] {
+        assert!(valid_name(good), "{good}");
+    }
+    for bad in ["", "-a", "a-", "Release", "a_b", "a b", &"x".repeat(65)] {
+        assert!(!valid_name(bad), "{bad}");
+    }
 }

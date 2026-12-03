@@ -4,6 +4,7 @@
 //! `spec/tui.md`, "Layout").
 
 mod activity;
+mod agents;
 mod ask;
 mod commands;
 mod conversation;
@@ -15,6 +16,8 @@ mod lsp;
 mod picker;
 mod popup;
 pub mod prompt;
+#[cfg(test)]
+pub use agents::about_session;
 mod sessions;
 mod settings;
 mod skills;
@@ -84,6 +87,7 @@ pub enum Panel {
     Themes,
     Picker,
     Skills,
+    Agents,
     Sessions,
     Dialog,
 }
@@ -100,6 +104,8 @@ pub fn panel(app: &App) -> Option<Panel> {
         Some(Panel::Picker)
     } else if app.skills_box.is_some() {
         Some(Panel::Skills)
+    } else if app.agents_box.is_some() {
+        Some(Panel::Agents)
     } else if app.session_list.is_some() {
         Some(Panel::Sessions)
     } else if app.dialog.is_some() {
@@ -117,6 +123,7 @@ fn panel_rows(app: &App, panel: Panel, width: usize) -> usize {
         Panel::Themes => themes::wanted(app, width),
         Panel::Picker => picker::wanted(app, width),
         Panel::Skills => skills::wanted(app, width),
+        Panel::Agents => agents::wanted(app, width),
         Panel::Sessions => sessions::wanted(app, width),
         Panel::Dialog => popup::wanted(app),
     }
@@ -325,7 +332,12 @@ pub fn draw(app: &App, frame: &mut Frame<'_>) {
     }
     let buffer = frame.buffer_mut();
     footer_row(buffer, areas.status, &status::text(app), look);
-    footer_row(buffer, areas.info, &info::text(app), look);
+    buffer.set_line(
+        areas.info.x,
+        areas.info.y,
+        &info::line(app, usize::from(areas.info.width)),
+        areas.info.width,
+    );
     match cursor(app, &areas) {
         Some((x, y))
             if areas.panel.is_none()
@@ -357,6 +369,7 @@ pub fn draw(app: &App, frame: &mut Frame<'_>) {
             Some(Panel::Themes) => themes::draw(app, frame, area),
             Some(Panel::Picker) => picker::draw(app, frame, area),
             Some(Panel::Skills) => skills::draw(app, frame, area),
+            Some(Panel::Agents) => agents::draw(app, frame, area),
             Some(Panel::Sessions) => sessions::draw(app, frame, area),
             Some(Panel::Dialog) => popup::draw(app, frame, area),
             None => {}
