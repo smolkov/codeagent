@@ -158,7 +158,15 @@ fn a_new_search_selects_the_best_match() {
     assert_eq!(selected_command(&app), Some("model"));
     assert_eq!(
         listed(&app),
-        ["model", "permissions", "rename", "theme", "commit", "image"]
+        [
+            "model",
+            "permissions",
+            "rename",
+            "theme",
+            "commit",
+            "image",
+            "image-gen"
+        ]
     );
     // Moving the cursor is no new search.
     app.update(key(KeyCode::Down));

@@ -4,6 +4,7 @@
 //! `spec/tui.md`, "Layout").
 
 mod activity;
+mod agents;
 mod ask;
 mod commands;
 mod conversation;
@@ -15,11 +16,14 @@ mod lsp;
 mod picker;
 mod popup;
 pub mod prompt;
+#[cfg(test)]
+pub use agents::about_session;
 mod sessions;
 mod settings;
 mod skills;
 mod status;
 mod status_box;
+mod tasks;
 mod themes;
 
 use ratatui::Frame;
@@ -43,6 +47,8 @@ const FOOTER: u16 = 2;
 const FOOTER_INDENT: u16 = 2;
 /// Rows of the conversation kept above a tall question from the model.
 const KEEP_ABOVE_ASK: u16 = 3;
+/// Rows of the conversation kept above the task list.
+const KEEP_ABOVE_TASKS: u16 = 3;
 /// Rows a box at the bottom gets before rows are kept for the conversation
 /// above it, on a small screen.
 const PANEL_MIN: u16 = 8;
@@ -53,6 +59,9 @@ pub struct Areas {
     pub conversation: Rect,
     /// The activity line, with an empty row above it.
     pub activity: Option<Rect>,
+    /// The task list (RFC 0046): above the activity line, or with an empty
+    /// row above it when there is no activity line.
+    pub tasks: Option<Rect>,
     pub prompt: Option<Rect>,
     /// A question from the model, in the place of the input (RFC 0022):
     /// its rows between the rule with its title and the rule below.
@@ -78,6 +87,7 @@ pub enum Panel {
     Themes,
     Picker,
     Skills,
+    Agents,
     Sessions,
     Dialog,
 }
@@ -94,6 +104,8 @@ pub fn panel(app: &App) -> Option<Panel> {
         Some(Panel::Picker)
     } else if app.skills_box.is_some() {
         Some(Panel::Skills)
+    } else if app.agents_box.is_some() {
+        Some(Panel::Agents)
     } else if app.session_list.is_some() {
         Some(Panel::Sessions)
     } else if app.dialog.is_some() {
@@ -111,6 +123,7 @@ fn panel_rows(app: &App, panel: Panel, width: usize) -> usize {
         Panel::Themes => themes::wanted(app, width),
         Panel::Picker => picker::wanted(app, width),
         Panel::Skills => skills::wanted(app, width),
+        Panel::Agents => agents::wanted(app, width),
         Panel::Sessions => sessions::wanted(app, width),
         Panel::Dialog => popup::wanted(app),
     }
@@ -176,6 +189,7 @@ pub fn areas(app: &App, size: Rect) -> Option<Areas> {
         return Some(Areas {
             conversation: Rect::new(x, size.y, width, above),
             activity: None,
+            tasks: None,
             prompt: None,
             ask: None,
             panel: Some(panel),
@@ -189,6 +203,7 @@ pub fn areas(app: &App, size: Rect) -> Option<Areas> {
         return Some(Areas {
             conversation: Rect::new(x, size.y, width, 0),
             activity: None,
+            tasks: None,
             prompt: None,
             ask: None,
             panel: None,
@@ -209,6 +224,7 @@ pub fn areas(app: &App, size: Rect) -> Option<Areas> {
         return Some(Areas {
             conversation,
             activity: None,
+            tasks: None,
             prompt: None,
             ask: Some(ask),
             panel: None,
@@ -238,10 +254,26 @@ pub fn areas(app: &App, size: Rect) -> Option<Areas> {
         end -= 2;
         Rect::new(x, end + 1, width, 1)
     });
+    // Above it the task list; the conversation keeps a few rows.
+    let task_rows = if size.height >= ACTIVITY_MIN_HEIGHT {
+        tasks::lines(app, usize::from(width)).len()
+    } else {
+        0
+    };
+    let gap = u16::from(activity.is_none());
+    let room = end
+        .saturating_sub(size.y)
+        .saturating_sub(gap + KEEP_ABOVE_TASKS);
+    let task_rows = u16::try_from(task_rows).unwrap_or(room).min(room);
+    let tasks = (task_rows > 0).then(|| {
+        end -= task_rows + gap;
+        Rect::new(x, end + 1, width, task_rows)
+    });
     let conversation = Rect::new(x, size.y, width, end.saturating_sub(size.y));
     Some(Areas {
         conversation,
         activity,
+        tasks,
         prompt,
         ask: None,
         panel: None,
@@ -267,6 +299,16 @@ pub fn draw(app: &App, frame: &mut Frame<'_>) {
     if let Some(area) = areas.activity {
         activity::draw(app, buffer, area);
     }
+    if let Some(area) = areas.tasks {
+        for (i, line) in tasks::lines(app, usize::from(area.width))
+            .iter()
+            .take(usize::from(area.height))
+            .enumerate()
+        {
+            let y = area.y + u16::try_from(i).unwrap_or(0);
+            buffer.set_line(area.x, y, line, area.width);
+        }
+    }
     if let (Some(area), Some(p)) = (areas.prompt, &app.prompt) {
         rule(buffer, size, area.y - 1, look);
         for (i, line) in prompt::lines(p, usize::from(area.width), look)
@@ -290,7 +332,12 @@ pub fn draw(app: &App, frame: &mut Frame<'_>) {
     }
     let buffer = frame.buffer_mut();
     footer_row(buffer, areas.status, &status::text(app), look);
-    footer_row(buffer, areas.info, &info::text(app), look);
+    buffer.set_line(
+        areas.info.x,
+        areas.info.y,
+        &info::line(app, usize::from(areas.info.width)),
+        areas.info.width,
+    );
     match cursor(app, &areas) {
         Some((x, y))
             if areas.panel.is_none()
@@ -322,6 +369,7 @@ pub fn draw(app: &App, frame: &mut Frame<'_>) {
             Some(Panel::Themes) => themes::draw(app, frame, area),
             Some(Panel::Picker) => picker::draw(app, frame, area),
             Some(Panel::Skills) => skills::draw(app, frame, area),
+            Some(Panel::Agents) => agents::draw(app, frame, area),
             Some(Panel::Sessions) => sessions::draw(app, frame, area),
             Some(Panel::Dialog) => popup::draw(app, frame, area),
             None => {}

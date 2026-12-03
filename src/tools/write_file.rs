@@ -1,4 +1,4 @@
-//! `write_file` (see `spec/tools.md`, "write_file").
+//! `write_file` (see `spec/tools-files.md`, "write_file").
 
 use std::fs;
 use std::path::PathBuf;

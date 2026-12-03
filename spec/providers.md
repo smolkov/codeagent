@@ -343,6 +343,46 @@ Error bodies are `{"error": {"code", "message", "status", "details"}}`:
 
 The message is `HTTP <status>: <STATUS>: <message>`.
 
+### Image models
+
+An image model (`kind = "image"`, RFC 0047) gets one request per call of
+`generate_image` ([`tools-images.md`](tools-images.md)), with the key,
+`base_url`, `timeout_s` and the redirect rule of its provider. It returns
+the images as bytes and the tokens the API reports; the caller checks the
+bytes. The whole call has 120 s. Only `RateLimit` and `Overloaded` are
+retried (up to `max_retries`, with the waits above): a broken connection
+or a timeout may have made, and billed, the images already. An answer
+larger than the images it may hold (20 MiB each, in base64, plus 1 MiB) is
+a `Protocol` error.
+
+- **`openai-compatible`:** `POST {base_url}/images/generations` with
+  `model`, `prompt`, `n`, `size`, and `background` and `output_format`
+  (`jpeg`, `webp`) only when they are not the default, so that servers that
+  do not know them still work. With reference images,
+  `POST {base_url}/images/edits` as `multipart/form-data`: the same fields,
+  each image as `image` (one) or `image[]` (several), the mask as `mask`.
+  The boundary is made so that it occurs in no part. The answer is
+  `data[].b64_json`; a `data[].url` instead is fetched once, without the
+  key and without following a redirect, if it is HTTPS or on the host of
+  `base_url`. `usage.input_tokens` and `usage.output_tokens` are counted.
+- **`gemini`:** `POST {base_url}/v1beta/models/{id}:generateContent` with
+  the reference images as `inlineData` parts, then the prompt as text, and
+  `generationConfig.responseModalities: ["IMAGE"]` and
+  `imageConfig.aspectRatio`. One request per image. The images are the
+  `inlineData` parts of the answer; an answer without one is an
+  `InvalidRequest` error with `promptFeedback.blockReason` or the
+  candidate's `finishReason` and its text, e.g. `the provider made no
+  image: IMAGE_SAFETY: I can't make that.`
+- **`anthropic`:** makes no images; an image model on it is a load error.
+
+Errors map as for chat requests ([Errors](#errors)); a refusal by the
+content policy is a `400` and so an `InvalidRequest`, not retried.
+
+Images made by `generate_image` go back to a chat model that reads images
+after the tool results of the same user message: for `anthropic` and
+`gemini` as blocks after the results, for `openai-compatible` as a user
+message after the `tool` messages ([Message](#message)).
+
 ### Adding an API type
 
 A new API type is one new adapter and one new `api` value in the

@@ -389,3 +389,34 @@ fn the_model_goes_into_the_path_and_the_key_into_a_header() {
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
     );
 }
+
+/// A made image after the results of `generate_image` (RFC 0047).
+#[test]
+fn an_image_after_tool_results_goes_in_the_same_turn() {
+    let image = Image::from_bytes(fixtures::png(2, 2)).unwrap();
+    let messages = vec![
+        Message {
+            role: Role::Assistant,
+            content: vec![call(
+                "c1",
+                "generate_image",
+                json!({"prompt": "x"}),
+                Some("sig"),
+            )],
+        },
+        Message {
+            role: Role::User,
+            content: vec![
+                result("c1", "created a.png", false),
+                Block::Text {
+                    text: "The image generate_image made, to check it:".into(),
+                },
+                Block::Image(image.clone()),
+            ],
+        },
+    ];
+    let body = encode(&request(messages));
+    let parts = body["contents"][1]["parts"].as_array().unwrap();
+    assert!(parts[0].get("functionResponse").is_some(), "{parts:?}");
+    assert_eq!(parts[2]["inlineData"]["data"], image.base64());
+}

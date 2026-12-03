@@ -17,9 +17,10 @@ Statements marked **(assumption)** need a decision from the user.
 | [`codeagent ls`](#codeagent-ls) | List sessions. | [`sessions.md`](sessions.md) |
 | [`codeagent kill`](#codeagent-kill) | End a session. | [`sessions.md`](sessions.md) |
 | [`codeagent send`](#codeagent-send) | Send a message to a session without attaching. | [`sessions.md`](sessions.md) |
-| [`codeagent chat`](#codeagent-chat) | Chat with a session in the terminal, without the TUI, or answer the questions of sessions. | [`sessions.md`](sessions.md), "Questions" |
+| [`codeagent chat`](command-chat.md) | Chat with a session in the terminal, without the TUI, or answer the questions of sessions. | [`sessions.md`](sessions.md), "Questions" |
 | [`codeagent models`](#codeagent-models) | List configured providers and models. | [`config.md`](config.md) |
 | [`codeagent skills`](#codeagent-skills) | List the skills the current directory finds. | [`skills.md`](skills.md) |
+| [`codeagent agents`](#codeagent-agents) | List the agents a workspace finds. | [`agents.md`](agents.md) |
 | [`codeagent commit`](#codeagent-commit) | Print a commit message for the staged changes of a repository, or with `-a` all changes of tracked files. | [`commit.md`](commit.md) |
 | [`codeagent export`](#codeagent-export), [`codeagent import`](#codeagent-import) | Write a session to a file, add one from a file. | [`sessions.md`](sessions.md), "Persistence" |
 | [`codeagent server`](#codeagent-server) | Run, stop or check the background server. | [`sessions.md`](sessions.md) |
@@ -66,8 +67,9 @@ same way; `--report=json` escapes them as JSON does.
 
 Questions show such characters instead of removing them, so the user sees
 that a command hides something: `␛` for `ESC`, `⟨U+202E⟩` for the others,
-zero-width characters (U+200B–U+200F, U+FEFF) too (`\e` and `<U+202E>`
-without Unicode), and a line `note: this question contains 2 hidden
+invisible characters too: U+200B–U+200F, U+FEFF, the soft hyphen U+00AD,
+U+061C, U+180E, U+2028–U+2029, U+2060–U+2064 and the tag characters
+U+E0000–U+E007F (RFC 0048) (`\e` and `<U+202E>` without Unicode), and a line `note: this question contains 2 hidden
 characters, shown as ⟨…⟩`. The answer is built from the question as the
 server sent it, so an "always" rule stays as proposed.
 
@@ -160,7 +162,7 @@ keeps running on the server.
 
 ```sh
 codeagent run [--model PROVIDER/MODEL] [--yes | --no-ask] [-C DIR] [--skill NAME]...
-         [--report[=text|json]] [--keep-tmp] [TASK...]
+         [--agent NAME] [--report[=text|json]] [--keep-tmp] [TASK...]
 codeagent TASK...
 ```
 
@@ -200,13 +202,13 @@ Runs one task without the TUI and exits when it is done.
   marks are `+`, `x` and `-`. Notices and errors start with `codeagent: `.
   There is no colour and no summary line. **(assumption)**
 - Questions: when standard input is a terminal and the task is not read
-  from it (`-`), `codeagent run` asks like [`codeagent chat`](#codeagent-chat): the
+  from it (`-`), `codeagent run` asks like [`codeagent chat`](command-chat.md): the
   question on standard error, the answer as a line on standard input:
   `y`, `a` (then a proposal's number, `Enter` for the first, or a typed
   rule), `n`, `e` (then the message) or `c`; `y`, `n` or `c` for a limit
   question. A question from the model (`ask_user`, see
-  [`tools.md`](tools.md), "ask_user") is asked one question after
-  another, with numbered options (see "Questions from the model" below).
+  [`tools-model.md`](tools-model.md), "ask_user") is asked one question after
+  another, with numbered options (see [`command-chat.md`](command-chat.md), "Questions from the model").
   An answer the server does not accept is shown as
   `not accepted: …` and the question is asked again. The end of standard
   input counts as "no one can answer". New file content is shown up to 40
@@ -219,7 +221,7 @@ Runs one task without the TUI and exits when it is done.
   the workspace boundary still apply (see [`config.md`](config.md),
   "Permissions"). It does not answer limit questions.
 - `--no-ask` never asks, even on a terminal: `ask` is denied as above.
-- Language servers (see [`tools.md`](tools.md), "lsp"): the start question
+- Language servers (see [`tools-lsp.md`](tools-lsp.md), "lsp"): the start question
   is asked like other questions, with `y`, `n`, `e` or `c`; `--yes` starts
   servers without asking. Where no one can answer, the `lsp` tool is left
   out unless `[lsp] start = "allow"`. The servers run in the `codeagent run`
@@ -227,11 +229,12 @@ Runs one task without the TUI and exits when it is done.
 
 | Option | Meaning |
 |--------|---------|
-| `--model` | Model to use. Default: `default_model`. |
+| `--model` | Model to use. Default: the agent's `model`, then `default_model`. |
 | `--yes` | Allow tool calls that would ask; `deny` rules still apply. |
 | `--no-ask` | Do not ask on the terminal; deny tool calls that would ask. |
 | `-C DIR` | Workspace. Default: the current directory. |
 | `--skill NAME` | Turn on skill `NAME` for the task; repeatable, in the order given (see [`skills.md`](skills.md)). Not in the short form `codeagent TASK...`. |
+| `--agent NAME` | Run the task with agent `NAME` (see [`agents.md`](agents.md)). Default: `agents.default`; when that cannot be set, a notice on standard error, and `build` runs. A model `--model` names wins over the agent's. An agent that widens permissions says so on standard error. Not in the short form. |
 | `--keep-tmp` | Keep the run's scratch directory (see [`sessions.md`](sessions.md), "Scratch directory") and print `codeagent: scratch directory kept: PATH` on standard error. Without it the directory is removed when the run ends, also after a failure or a signal. Not in the short form. |
 | `--report` | Print a report instead of the last answer, as Markdown; `--report=json` prints it as one JSON object, `--report=text` is the same as `--report`. The value needs the `=`: in `codeagent run --report json`, `json` is a word of the task. Not in the short form. See [Reports](#reports). |
 
@@ -241,7 +244,7 @@ Runs one task without the TUI and exits when it is done.
 |------|------|
 | `0` | The turn ended with `done`. |
 | `1` | The turn failed (provider error), stopped at its limit, or was cancelled with the `c` answer; or `SIGTERM` / `SIGHUP`. |
-| `2` | Invalid options or configuration, an unknown `--model` or `--skill` (the message lists the found skills), a `-C` that is not a directory, an empty task, no task on a terminal, a task on standard input longer than 1 MiB or not UTF-8, a `--report` value other than `text` or `json`. |
+| `2` | Invalid options or configuration, an unknown `--model`, `--skill` or `--agent` (the message lists the found skills or agents), a `-C` that is not a directory, an empty task, no task on a terminal, a task on standard input longer than 1 MiB or not UTF-8, a `--report` value other than `text` or `json`. |
 | `130` | `Ctrl-C`. |
 
 `Ctrl-C`, `SIGTERM` and `SIGHUP` cancel the turn as in the TUI (see
@@ -252,7 +255,7 @@ ignored, so no command is left running. **(assumption)**
 ### Reports
 
 `codeagent run --report` (RFC 0027) works on the task as an issue and prints a
-report: what the model handed in with the [`report`](tools.md#report)
+report: what the model handed in with the [`report`](tools-model.md#report)
 tool, and what `codeagent` saw itself in the events of the run.
 
 ```sh
@@ -291,7 +294,8 @@ What the report holds:
 | `summary` | model | What was done and the outcome. Without a report: the last answer, or the error of a failed run. |
 | `findings` | model | `severity` (`critical`, `high`, `medium`, `low`, `info`), `title`, `file`, `line`, `detail`. |
 | `follow_ups` | model | What is left to do. |
-| `changes` | `codeagent` | `edit_file` and `write_file` calls that were done: `path` and `kind` (`edited`, `written`), each path once, in order. Files in the scratch directory are not changes. |
+| `tasks` | model | The last task list of the run (see [`tools-model.md`](tools-model.md), "todo"): `text` and `state`; text heading "Tasks", as `- [x] Read`, `- [ ] Fix (active)`, `- [ ] Test`. |
+| `changes` | `codeagent` | `edit_file`, `write_file`, `move_file` and `delete_file` calls that were done, in order: `path` and `kind` (`edited`, `written`, `moved`, `deleted`); a move has `from` too, and `path` is its new path; the text shows it as moved FROM → PATH. An edit or write of a path already listed as edited or written is not listed again. Files in the scratch directory are not changes. |
 | `scratch` | `codeagent` | The same for files in the scratch directory (RFC 0029), with absolute paths; text heading "Scratch files". |
 | `commands` | `codeagent` | `run_command` calls that ran: `command` and `exit_code` (`null` after a timeout or a signal). |
 | `files_read` | `codeagent` | Paths of `read_file` calls that were done, each once, in order. |
@@ -350,7 +354,7 @@ the tool lines and `·` and `—` are `-`.
 ## codeagent new
 
 ```sh
-codeagent new [-d] [--name NAME] [--model PROVIDER/MODEL] [--skill NAME]... [DIR]
+codeagent new [-d] [--name NAME] [--model PROVIDER/MODEL] [--skill NAME]... [--agent NAME] [DIR]
 ```
 
 Creates a session with workspace `DIR` (default: the current directory) and
@@ -361,12 +365,13 @@ codes of [`codeagent`](#codeagent), with `DIR` as the workspace.
 |--------|---------|
 | `-d`, `--detach` | Do not attach; print the session name on standard output. |
 | `--name` | Session name. Default: the workspace directory name, made unique. |
-| `--model` | Model of the session. Default: `CODEAGENT_MODEL`, then `default_model`. |
+| `--model` | Model of the session. Default: `CODEAGENT_MODEL`, then the agent's `model`, then `default_model`. A model given this way wins over the agent's. |
 | `--skill NAME` | Turn on skill `NAME` in the session; repeatable (see [`skills.md`](skills.md)). |
+| `--agent NAME` | The agent of the session (see [`agents.md`](agents.md)). Default: `agents.default`. |
 
 Fails with `1` if the name is taken, and with `2` for an invalid name, an
-unknown model, an unknown skill (no session is created) or a `DIR` that is
-not a directory. If other sessions work in
+unknown model, an unknown skill or agent (no session is created; the
+message lists the names found) or a `DIR` that is not a directory. If other sessions work in
 the same workspace, a note on standard error names them.
 
 ## codeagent attach
@@ -390,19 +395,19 @@ codeagent ls [--json]
 ```
 
 Lists the sessions, running and saved, one per line: name, workspace,
-provider/model, state (`idle`, `working`, `waiting`, or `saved` for a
+provider/model, agent, state (`idle`, `working`, `waiting`, or `saved` for a
 session on disk that is not loaded), age. A waiting session ends with `? `
 and the question's summary. No sessions: prints nothing, exit `0`.
 
 ```
-codeagent    ~/ws/rust/codeagent  anthropic/sonnet  waiting  12m  ? run_command: cargo test parse
-docs    ~/ws/docs       local/qwen        idle     2h
-old     ~/ws/old        local/qwen        saved    3d
+codeagent  ~/ws/rust/codeagent  anthropic/sonnet  build    waiting  12m  ? run_command: cargo test parse
+docs       ~/ws/docs            local/qwen        analyst  idle     2h
+old        ~/ws/old             local/qwen        build    saved    3d
 ```
 
 | Option | Meaning |
 |--------|---------|
-| `--json` | Print a JSON array instead of the table: per session `name`, `workspace` (absolute), `model`, `state`, `created` (seconds since 1970), `queued` (messages waiting for the turn), `question` (`id`, `kind`, `summary`, or `null`), `input_tokens`, `output_tokens` and `cache_read_tokens` (used so far, see [`tui-status.md`](tui-status.md), "Token counters"), and `tmp`, the scratch directory (see [`sessions.md`](sessions.md), "Scratch directory"), or `null` when it does not exist. |
+| `--json` | Print a JSON array instead of the table: per session `name`, `workspace` (absolute), `model`, `agent`, `state`, `created` (seconds since 1970), `queued` (messages waiting for the turn), `question` (`id`, `kind`, `summary`, or `null`), `input_tokens`, `output_tokens` and `cache_read_tokens` (used so far, see [`tui-status.md`](tui-status.md), "Token counters"), and `tmp`, the scratch directory (see [`sessions.md`](sessions.md), "Scratch directory"), or `null` when it does not exist. |
 
 ## codeagent kill
 
@@ -443,7 +448,11 @@ an invalid name.
 Session rules in the file are not imported (RFC 0035); each one is named
 on standard error: `codeagent: left out the session rule allow
 run_command(cargo test) (rules are not imported)`. They can be granted
-again with "always".
+again with "always". Active skills and queued messages are not imported
+either (RFC 0048): `codeagent: left out the skill pdf (skills are not
+imported)`, and `codeagent: left out 2 queued messages (queued messages are
+not imported)` (`1 queued message` for one). The skills can be turned on
+again, the messages sent again.
 
 ## codeagent send
 
@@ -465,178 +474,8 @@ message for an empty new session is more likely a mistake of a script.
 
 ## codeagent chat
 
-```sh
-codeagent chat [NAME]
-codeagent chat [--model PROVIDER/MODEL] NAME
-codeagent chat --new [--name NAME] [--model PROVIDER/MODEL] [DIR]
-codeagent chat --continue [--model PROVIDER/MODEL]
-codeagent chat --questions [NAME...]
-codeagent chat --list [--json] [NAME...]
-codeagent chat NAME CHOICE [--id ID]
-```
-
-Talks to sessions in the terminal with lines of text, without the TUI:
-a conversation with one session, or only its questions (see
-[`sessions.md`](sessions.md), "Questions"). Useful over a plain SSH
-connection, in a second terminal, or from a script.
-
-**Conversation** (`codeagent chat [NAME]`): attaches to session `NAME` as an
-answering client named `codeagent chat`. Without `NAME`, or with `--new`, it
-first creates a session like `codeagent new -d` (workspace `DIR` or the current
-directory, `--name`, `--model` or `CODEAGENT_MODEL`), then attaches. With
-`--continue` (`-c`) it attaches to the last session of the current
-directory, as `codeagent --continue` does, or creates one with the same note;
-`--continue` with a `NAME`, `--new`, `--name`, `--questions`, `--list` or
-`--id` is an error (exit `2`).
-
-```
-codeagent: attached to codeagent (~/ws/rust/codeagent, anthropic/sonnet); /help lists commands, Ctrl-D detaches
-> fix the failing test in tests/parse.rs
-Let me look at the test first.
-✓ read_file tests/parse.rs (lines 1–80) — 80 lines
-── codeagent · ~/ws/rust/codeagent · q4 ──
-run_command: cargo test parse
-  in       ~/ws/rust/codeagent, timeout 120 s
-  part 1   cargo test parse  ask    default for run_command
-[y] allow  [a] always  [n] deny  [e] deny with message  [c] cancel turn
-? y
-✓ run_command cargo test parse — test result: ok. 12 passed
-The test passes now.
->
-```
-
-- On attach it shows the session's history first: user messages after
-  `> `, model text, tool lines, notices and errors. Then it shows what
-  happens as it happens; model text appears as it streams.
-- The prompt `> ` shows that the session waits for a message. A line typed
-  is sent as a message; while a turn runs it is queued by the session. The
-  user's own messages are not shown again; messages from other clients are.
-- Tool lines, notices and errors are those of `codeagent run`, on standard
-  output, coloured when it is a terminal and `NO_COLOR` is not set.
-- A question of the session (permission or limit) is shown like below, in
-  "Questions", with the prompt `? `; the next line answers it, with the
-  keys of `codeagent run` and `v` for the pager. An answer the server does not
-  accept is shown as `not accepted: …` and asked again. A question answered
-  elsewhere closes with `answered in tui pts/3: allow`.
-- Commands: `/cancel` cancels the running turn, `/model [PROVIDER/MODEL]`
-  shows or changes the model (`--default` also saves it, or with no model the
-  current one, as `default_model`, as in the TUI), `/usage` prints the tokens used
-  (`tokens: in 45.1k, out 3.2k; context 12.3k`), `/status [NAME]` prints the
-  status and statistics of the attached session or of session `NAME` as the
-  TUI's status box shows them (see [`tui-status.md`](tui-status.md), "Status box"), as text,
-  `/stats [7d|30d|all]` prints the statistics over all sessions of the TUI's
-  Global tab as text: Totals, Models, and one line per day with its tokens and
-  a bar (see [`tui-status.md`](tui-status.md), "Global tab"),
-  `/lsp` lists the language servers of the server (name, root, state, the
-  sessions that use them, and for a failed one its last stderr line),
-  `/lsp restart NAME` and `/lsp stop NAME` restart or stop one (see
-  [`tui-boxes.md`](tui-boxes.md), "Language servers"),
-  `/skills` prints the skills found for the session's workspace, one per
-  line: `*` before an active one, its name, its directory, and its
-  description, `shadowed by …`, `changed on disk; …` or `not found any
-  more`, then the warnings; `/skills NAME` turns that skill on or off, and
-  the change prints as `codeagent: skills: + NAME` (see [`skills.md`](skills.md)),
-  `/detach` leaves, `/kill` ends the session and leaves, `/help` lists them.
-  A `retry` event prints `codeagent: retrying (1/3): …`.
-- Sessions: `/sessions` prints the table of `codeagent ls`, the attached session
-  marked `*`. `/attach NAME` attaches to another session and shows its history.
-  `/new [NAME] [PROVIDER/MODEL]` creates a session in the attached session's
-  workspace, with the note of `codeagent new`, and attaches to it; a word with a `/`
-  is the model, and without one it is `default_model`. `/models` lists the
-  server's models as `codeagent models` does. The session left keeps running, and a
-  question open there stays open for other clients; the line on leaving names
-  the session attached last.
-- `Ctrl-C` cancels the running turn. With no running turn it prints a hint;
-  a second `Ctrl-C` within 1 s detaches.
-- `Ctrl-D` (end of input) detaches; the session keeps running and `codeagent
-  chat NAME` returns to it. When the session ends, `codeagent chat` ends too.
-  Exit `0`; `1` if `NAME` is not a session; `2` for more than one `NAME`.
-
-**Questions** (`codeagent chat --questions [NAME...]`): attaches as an answering client
-(named `codeagent chat`) to the named sessions, or to all sessions, including
-ones created later. It prints each open question and each new one as it
-opens, on standard output, reads the answer as a line on standard input,
-and keeps running until `Ctrl-C` or end of input (exit `0`). It does not
-show the conversation. The keys are those of `codeagent run`; an answer the
-server does not accept is shown as `not accepted: …` and asked again.
-
-```
-── codeagent · ~/ws/rust/codeagent · q17 · 12:04 ──────────────────────────────────
-run_command: cargo build && ./deploy.sh staging
-  in       ~/ws/rust/codeagent, timeout 120 s
-  part 1   cargo build          allow  allow run_command(cargo build)  config.toml:28
-  part 2   ./deploy.sh staging  ask    default for run_command
-  model    "Build passes; deploying to staging now."
-[y] allow  [a] always  [n] deny  [e] deny with message  [c] cancel turn
-> a
-  1  run_command(./deploy.sh staging)
-  2  run_command(./deploy.sh)
-rule [1]>
-```
-
-- Diffs are shown in full, with colour when standard output is a terminal
-  and `NO_COLOR` is not set; new file content is shown up to 40 lines,
-  then `… N more lines, [v] view all`. `v` shows everything through
-  `$PAGER` (default `less`), then asks again.
-- With several sessions, questions are shown one at a time, oldest first.
-- A question answered elsewhere (TUI, other `codeagent chat`) while shown is
-  replaced by `answered in tui pts/3: allow`.
-- With no open question, it prints `waiting for questions (Ctrl-C to stop)`
-  on standard error.
-
-**Questions from the model** (`ask_user`), in the conversation, with
-`--questions` and in `codeagent run`, one question after another:
-
-```
-── codeagent · ~/ws/rust/codeagent · q18 ──
-  Both work with the current code; the choice decides the migration.
-? Question from the model (1/2): Which database should the cache use?
-  1) SQLite (recommended) — One file next to the binary, no server.
-  2) Postgres — Shared with the API; needs the server running.
-Answer: a number, or text of your own; "s" skips, "c" cancels the turn
->
-```
-
-- A number chooses an option; with `multiple`, several: `1,3` or `1 3`.
-  Text after the numbers and a `:` is added (`1,3: keep the old format`).
-- A line that is not numbers is a typed answer. `s` declines, `c` cancels
-  the turn. A number out of range, or several without `multiple`, asks
-  again.
-- After the last of several questions the answers are listed and
-  `send [y/n]>` asks; `n` starts again at the first question.
-
-**List** (`--list`): prints the open questions, one per line: session, id,
-age, summary. `--json` prints the full questions, with all fields of
-[`sessions.md`](sessions.md), "Content". Exit `0`, also when there are none.
-
-**Script** (`codeagent chat NAME CHOICE`): answers the open question of
-session `NAME` and exits. The form is chosen by the second word: if it is
-one of the choices below, this is the script form, otherwise the words are
-session names.
-
-| `CHOICE` | Answer |
-|----------|--------|
-| `allow` | Allow once. |
-| `always RULE` | Allow and add `RULE` to the session; must be a rule the server accepts for this call. The words after `always` are joined with spaces. |
-| `deny [MESSAGE...]` | Deny, with an optional message for the model. |
-| `cancel` | Deny and cancel the turn. |
-| `continue`, `stop` | Answer a limit question. |
-| `decline` | Decline a question from the model. |
-
-| Option | Meaning |
-|--------|---------|
-| `--new` | Start a new session and chat with it; takes `DIR` instead of `NAME`. |
-| `--name` | With `--new`: as for `codeagent new`. |
-| `--model` | The model of a new session; with `NAME`, switch the session to it first. This also resumes a saved session whose model is no longer configured. |
-| `--questions` | Only answer questions, of the named sessions or all, without their conversations. |
-| `--list` | List open questions and exit. |
-| `--json` | With `--list`: print JSON. |
-| `--id ID` | Answer only if `ID` is still the open question; protects a script from answering a newer question it has not seen. |
-
-Exit codes: `1` if the session has no open question, the id does not match,
-the choice does not fit the question, or it was already answered; the
-message says which. `2` for a choice that lacks or has extra words, and
-for `--id` without `NAME CHOICE`.
+Talks to sessions in the terminal with lines of text, without the TUI, or
+answers their questions: see [`command-chat.md`](command-chat.md).
 
 ## codeagent models
 
@@ -649,20 +488,23 @@ order: `PROVIDER/MODEL`, model id, context window (rounded down, `32k`,
 `1M`), and the marks `default` for `default_model` (`default (CODEAGENT_MODEL)` or
 `default (project)` when one of those sets it) and `no key` for a
 provider whose `api_key_env` variable is not set. `api_key_cmd` is not run,
-so such providers are never marked. Fails with `2` if the configuration is
-invalid.
+so such providers are never marked. An image model (`kind = "image"`,
+RFC 0047) has `-` for its context and the mark `image`. Fails with `2` if
+the configuration is invalid.
 
 ```
 anthropic/sonnet  claude-sonnet-5-5  200k  default, no key
 local/qwen        qwen3-coder:30b     32k
+local/draw        flux                  -  image
 ```
 
 `--json` prints an array of objects with `model`, `provider`, `name`, `id`,
-`context_window`, `max_output_tokens` (or `null`), `default`, `default_from`
+`kind` (`chat` or `image`), `context_window` (`null` for an image model),
+`max_output_tokens` (or `null`), `default`, `default_from`
 (`user`, `project` or `env` for the default model, `null` for the others) and
 `key` (`config`, `env`, `missing`, `command` or `none`). **(assumption)**
 
-`--set-default MODEL` saves `MODEL` (also the short form) as `default_model`
+`--set-default MODEL` saves `MODEL` (also the short form; a chat model) as `default_model`
 in the user file, as `config.md`, "Writing the user file", says, and prints
 `default model: local/qwen (saved in ~/.config/codeagent/config.toml)`. When
 `CODEAGENT_MODEL` or the project file of the current directory still sets another
@@ -692,13 +534,51 @@ skills, it prints the directories searched. It needs no server. Exit `0`;
 
 ```
 release-check  config   ~/team/release-check  Steps before a release.
-pdf            project  .agents/skills/pdf    Project PDF.
-pdf            user     ~/.claude/skills/pdf  shadowed by .agents/skills/pdf
+pdf            user     ~/.claude/skills/pdf  Read PDF files.
+pdf            project  .agents/skills/pdf    shadowed by ~/.claude/skills/pdf
 ```
 
 `--json` prints an object: `skills` (each with `name`, `description`,
 `dir`, `source`, `shadowed_by` or `null`), `dirs` (each with `path` and
 `source`) and `warnings`, with absolute paths.
+
+## codeagent agents
+
+```sh
+codeagent agents [-C DIR] [--json]
+```
+
+Lists the agents that workspace `DIR` (default: the current directory)
+would find, with the user file and the project file of that directory, in
+order of priority (see [`agents.md`](agents.md), "Where agents are
+found"). They are grouped by the directory they were found in, with its
+source, `built-in` for the built-in agents. Each line has the name, the
+mode, the model, and the description or `shadowed by FILE`; then, after
+`; `, `subagents are not supported yet`, `hidden`, `replaces the built-in
+agent` and `widens permissions` where they apply. Paths in the workspace
+are relative to it, those in the home directory start with `~/`. Each
+warning (a skipped file, a key left out) is a `codeagent: warning: …` line
+on standard error. With no agents at all, it prints the directories
+searched. Text from agent files is cleaned of escape sequences. It needs no
+server. Exit `0`; `2` if the configuration is invalid or `DIR` is not a
+directory.
+
+```
+~/.config/opencode/agents (user)
+  analyst    primary  anthropic/sonnet  Reconstructs and explains legacy C/C++ systems
+built-in
+  build      primary                    The default: reads, edits and runs commands behind your permission rules.
+  plan       primary                    Reads and plans without changing files.
+.opencode/agents (project)
+  architect  primary                    Designs modules; hidden
+```
+
+`--json` prints the object of the protocol's `agents` answer: `agents`
+(each with `name`, `description`, `mode`, `source`, `file`, `model`,
+`tools` left out, `rules`, `hidden`, `widens`, `replaces_builtin`,
+`shadowed_by`, `color`; fields that are empty or `false` are left out),
+`dirs` and `warnings`, with absolute paths, except `shadowed_by`, which is
+as the list shows it.
 
 ## codeagent commit
 

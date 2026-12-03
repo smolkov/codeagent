@@ -1,4 +1,5 @@
-//! Session events the agent loop emits (see `spec/agent-loop.md`,
+//! Session events and questions: what the agent loop emits and asks,
+//! and what sessions, the protocol and clients pass on (see `spec/agent-loop.md`,
 //! "Events").
 
 use std::fmt;
@@ -8,8 +9,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::question::{Closed, Question};
+mod question;
+
 use crate::tools::Details;
+
+pub use question::{
+    ASK_USER_CHOICES, Answer, AskCall, AskUser, CallInfo, Choice, Closed, LIMIT_CHOICES,
+    LSP_START_CHOICES, Limit, PERMISSION_CHOICES, Permission, Question, QuestionKind, Reply,
+    SessionRef, TurnInfo,
+};
 
 /// What a session is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +162,17 @@ pub enum SessionEvent {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         model: String,
     },
+    /// An image model made images (RFC 0047): `generate_image` or
+    /// `/image-gen`. Not a request of the chat model, so not a `usage`.
+    ImagesMade {
+        /// `provider/model` of the image model.
+        model: String,
+        images: u64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        input_tokens: u64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        output_tokens: u64,
+    },
     Error {
         message: String,
     },
@@ -179,6 +198,18 @@ pub enum SessionEvent {
         added: Vec<crate::skills::Active>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removed: Vec<String>,
+    },
+    /// The session's agent changed (RFC 0036); applies from the next
+    /// turn. Carries the agent as read from its file then, so that resume
+    /// and export keep it.
+    AgentChanged {
+        /// The agent before.
+        from: String,
+        agent: Box<crate::agents::Chosen>,
+    },
+    /// The model's task list, whole; replaces the last one (RFC 0046).
+    TodoChanged {
+        items: Vec<crate::tools::todo::Task>,
     },
     Renamed {
         name: String,
@@ -246,4 +277,24 @@ pub fn active_skills(log: &[SessionEvent]) -> Vec<crate::skills::Active> {
         }
         _ => None,
     }))
+}
+
+/// The agent a session log leaves: the last `agent_changed`; `None` for
+/// `build`, also for a session of an older `codeagent`.
+pub fn current_agent(log: &[SessionEvent]) -> Option<crate::agents::Chosen> {
+    log.iter().rev().find_map(|event| match event {
+        SessionEvent::AgentChanged { agent, .. } => Some((**agent).clone()),
+        _ => None,
+    })
+}
+
+/// The task list a session log leaves: the last `todo_changed`.
+pub fn last_tasks(log: &[SessionEvent]) -> Vec<crate::tools::todo::Task> {
+    log.iter()
+        .rev()
+        .find_map(|event| match event {
+            SessionEvent::TodoChanged { items } => Some(items.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }

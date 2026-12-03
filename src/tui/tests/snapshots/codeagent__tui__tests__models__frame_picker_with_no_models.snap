@@ -25,4 +25,4 @@ context_window = 32768
 Esc close                                                                       
 ────────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach                                                  
-  project · ~/ws/project · anthropic/sonnet · 1/1
+  project · ~/ws/project · build · anthropic/sonnet · 1/1

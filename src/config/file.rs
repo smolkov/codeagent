@@ -24,14 +24,23 @@ pub struct UserFile {
     pub themes: IndexMap<String, Spanned<ThemeFile>>,
     pub lsp: Option<Spanned<LspFile>>,
     pub skills: Option<SkillsFile>,
+    pub agents: Option<AgentsFile>,
     pub history: Option<HistoryFile>,
     pub session: Option<SessionFile>,
     pub secrets: Option<SecretsFile>,
     pub run_command: Option<RunCommandFile>,
     pub sandbox: Option<SandboxFile>,
+    pub tools: Option<ToolsFile>,
 }
 
 /// `[run_command]` (RFC 0035).
+/// `[tools]` of the user file (RFC 0047).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsFile {
+    pub image_model: Option<Spanned<String>>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunCommandFile {
@@ -90,12 +99,23 @@ pub struct ProjectFile {
     /// Only `enabled = false` and `start = "deny"`; checked by hand.
     pub lsp: Option<Spanned<toml::Value>>,
     pub skills: Option<Spanned<toml::Value>>,
+    pub agents: Option<Spanned<toml::Value>>,
     pub history: Option<Spanned<toml::Value>>,
     pub session: Option<Spanned<toml::Value>>,
     pub run_command: Option<Spanned<toml::Value>>,
     pub sandbox: Option<Spanned<toml::Value>>,
+    pub tools: Option<Spanned<toml::Value>>,
     /// Only `patterns` and `values_env`; checked by hand.
     pub secrets: Option<SecretsFile>,
+}
+
+/// `[agents]` (RFC 0036).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsFile {
+    pub dirs: Option<Vec<Spanned<String>>>,
+    pub default_dirs: Option<bool>,
+    pub default: Option<Spanned<String>>,
 }
 
 /// `[skills]` (RFC 0023).
@@ -131,6 +151,15 @@ pub struct ModelFile {
     pub temperature: Option<Spanned<f64>>,
     /// Whether the model reads images (RFC 0034).
     pub images: Option<bool>,
+    /// `chat` (default) or `image` (RFC 0047).
+    pub kind: Option<Spanned<String>>,
+}
+
+impl ModelFile {
+    /// Whether `kind = "image"`; an invalid kind is reported elsewhere.
+    pub fn is_image(&self) -> bool {
+        self.kind.as_ref().is_some_and(|k| k.get_ref() == "image")
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -143,8 +172,14 @@ pub struct PermissionsFile {
     pub write_file: Option<Spanned<Action>>,
     pub run_command: Option<Spanned<Action>>,
     pub lsp: Option<Spanned<Action>>,
+    pub move_file: Option<Spanned<Action>>,
+    pub delete_file: Option<Spanned<Action>>,
+    pub fetch_url: Option<Spanned<Action>>,
+    pub generate_image: Option<Spanned<Action>>,
     /// `allow` or `deny`: whether the model may ask the user questions.
     pub ask_user: Option<Spanned<Action>>,
+    /// `allow` or `deny`: whether the model may keep a task list.
+    pub todo: Option<Spanned<Action>>,
     pub allow: Option<Spanned<RuleTable>>,
     pub ask: Option<Spanned<RuleTable>>,
     pub deny: Option<Spanned<RuleTable>>,
@@ -166,6 +201,8 @@ pub struct DetailedRuleFile {
     pub tools: Option<Spanned<Vec<Spanned<String>>>>,
     pub paths: Option<Spanned<Vec<Spanned<String>>>>,
     pub commands: Option<Spanned<Vec<Spanned<String>>>>,
+    /// For `fetch_url` (RFC 0046).
+    pub hosts: Option<Spanned<Vec<Spanned<String>>>>,
     #[serde(default)]
     pub except: Vec<Spanned<String>>,
     pub message: Option<Spanned<String>>,

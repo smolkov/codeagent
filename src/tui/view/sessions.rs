@@ -6,7 +6,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use crate::agent::State;
+use crate::events::State;
 use crate::protocol::SessionInfo;
 use crate::text::sessions::{age, confirm_delete, last_used};
 use crate::tui::app::App;
@@ -32,8 +32,8 @@ fn state(session: &SessionInfo, symbols: &Symbols) -> String {
 }
 
 /// The columns of each session shown, with the heading first. The time
-/// since the last use, then the workspace, are left out when the box is too
-/// narrow for them.
+/// since the last use, then the agent, then the workspace, are left out
+/// when the box is too narrow for them.
 fn table(
     list: &SessionList,
     visible: &[usize],
@@ -42,6 +42,7 @@ fn table(
 ) -> Vec<Vec<String>> {
     let mut rows = vec![vec![
         "NAME".to_owned(),
+        "AGENT".to_owned(),
         "WORKSPACE".to_owned(),
         "MODEL".to_owned(),
         "STATE".to_owned(),
@@ -50,6 +51,7 @@ fn table(
     for session in visible.iter().filter_map(|&i| list.sessions.get(i)) {
         rows.push(vec![
             session.name.clone(),
+            crate::text::safe::terminal(&session.agent).into_owned(),
             session.workspace.clone(),
             session.model.clone(),
             state(session, symbols),
@@ -70,8 +72,9 @@ fn table(
             + 2 * columns.saturating_sub(1)
             + LEAD
     };
-    // The time (the last column), then the workspace (the second).
-    for drop in [4, 1] {
+    // The time (the last column), then the agent (the second), then the
+    // workspace (second then).
+    for drop in [5, 1, 1] {
         if widths(&rows) <= width {
             break;
         }

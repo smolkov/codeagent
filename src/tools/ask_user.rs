@@ -1,5 +1,5 @@
 //! `ask_user`: questions with options from the model to the user (see
-//! `spec/tools.md`, "ask_user"). Pure: the agent opens the question and
+//! `spec/tools-model.md`, "ask_user"). Pure: the agent opens the question and
 //! waits for the answer; this checks the arguments and the answers and
 //! makes the result text.
 

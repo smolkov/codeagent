@@ -1,7 +1,7 @@
 //! The status row of the footer: the current state, turn counters and key
 //! hints.
 
-use crate::agent::State;
+use crate::events::State;
 use crate::tools::group;
 use crate::tui::app::App;
 use crate::tui::keys::Focus;

@@ -13,6 +13,7 @@ Enter            send the message
 Alt-Enter        new line (Shift-Enter where the terminal reports it)
 Up / Down        earlier messages; select an entry in the conversation
 Tab              switch between input and conversation
+Shift-Tab        next agent (input); switch focus (conversation)
 Enter            expand a tool call (conversation)
 o                open a tool call in the details view (conversation)
 y / Y            copy the entry / its code block (conversation)

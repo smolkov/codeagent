@@ -246,6 +246,7 @@ fn new_starts_on_the_default_model() {
             name: None,
             model: Some("anthropic/opus".into()),
             skills: Vec::new(),
+            agent: None,
         }]
     );
     assert!(app.picker.is_none());
@@ -277,6 +278,7 @@ fn new_with_a_name_and_another_model() {
             name: Some("spike".into()),
             model: Some("local/qwen".into()),
             skills: Vec::new(),
+            agent: None,
         }]
     );
     // Esc creates nothing.
@@ -373,7 +375,7 @@ fn attach_without_a_name_chooses_in_the_list() {
 
 /// Sessions of all states, made at fixed ages before now.
 pub(super) fn various() -> Vec<SessionInfo> {
-    let now = crate::agent::now_secs();
+    let now = crate::clock::now_secs();
     vec![
         SessionInfo {
             created: now - 12 * 60,

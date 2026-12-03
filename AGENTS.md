@@ -8,7 +8,7 @@
 |--------------------------|----------------------------------------------------------------|
 | `spec/`                  | Source of truth for behaviour, one file per topic.Keep in sync with the code.|
 | `spec/readme.md`         | Start of the specification: purpose, goals, terms; it is the source of truth for `codeagent`. |
-| `rfcs/`                  | Proposals for a change before it is built, one file each; process, template, statuses and index in `rfcs/readme.md`. A `done` RFC is history, not a source of truth. |
+| `rfcs/`                  | Proposals for a change before it is built, one file each; process, statuses and index in `rfcs/readme.md`, the template in `rfcs/template.md`. A `done` RFC is history, not a source of truth. |
 | `readme.md`              | User documentation.                                            |
 | `todo.md`                | Tasks and their status.                                        |
 
@@ -26,7 +26,7 @@
   touches, not whole files. Implement what they say.
 - Keep spec files and test files small enough to read in parts: a file
   that grows past about 800 lines is split by topic (as the
-  `spec/tui-*.md` files and the modules of `src/tui/tests/`).
+  `spec/tui-*.md` and `spec/tools-*.md` files and the modules of `src/tui/tests/`).
 - The spec is the source of truth, not the RFCs. Read an RFC only when the
   task builds or changes it (`draft` or `accepted`), or asks why something
   was decided; a `done` RFC is not read for a task that only needs to know

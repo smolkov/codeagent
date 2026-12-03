@@ -475,6 +475,7 @@ fn skill_dirs_are_read_only() {
     let skills = f.tmp.join("home/.claude/skills/release");
     fs::create_dir_all(&skills).unwrap();
     fs::write(skills.join("check.sh"), "").unwrap();
+    fs::write(skills.join("SKILL.md"), "# Release\n").unwrap();
     // Inside the workspace or a writable extra dir: nothing is added.
     let inside = f.workspace.root().join("src");
     let lib = f.tmp.join("lib");
@@ -483,6 +484,14 @@ fn skill_dirs_are_read_only() {
         .workspace
         .with_read_dirs(&[skills.clone(), inside, lib.clone()]);
     assert_eq!(f.workspace.extra_dirs().len(), before + 1);
+    // A directory without SKILL.md, such as `/` from a saved event, is not
+    // added (RFC 0048).
+    let other = f.tmp.join("home/.ssh");
+    fs::create_dir_all(&other).unwrap();
+    let ws = f
+        .workspace
+        .with_read_dirs(&[std::path::PathBuf::from("/"), other.clone()]);
+    assert_eq!(ws.extra_dirs().len(), before + 1);
     let script = skills.join("check.sh").display().to_string();
     assert_eq!(f.path(Tool::ReadFile, &script).action, Action::Allow);
     let write = f.path(Tool::WriteFile, &script);
@@ -696,6 +705,11 @@ fn builtin_asks_for_options_that_run_commands() {
         "ssh -o ProxyCommand='sh -c id' host",
         // Through a wrapper too.
         "timeout 10 find . -exec rm {} ;",
+        // Writing a file the rules do not see (RFC 0048).
+        "find . -maxdepth 0 -fprintf .git/config x",
+        "find . -fprint ~/.bashrc",
+        "find . -fprint0 out",
+        "find . -fls out",
     ] {
         let d = f.command(command);
         assert_eq!(d.decision.action, Action::Ask, "{command}");
@@ -712,4 +726,64 @@ fn builtin_asks_for_options_that_run_commands() {
     );
     assert_eq!(f.action("git config user.name x"), Action::Allow);
     assert_eq!(f.action("git -c a=b status"), Action::Ask);
+}
+
+/// Words built when the command runs may turn into the options the
+/// built-in rules ask for (RFC 0048).
+#[test]
+fn expanded_words_ask_where_a_deny_or_ask_rule_may_match() {
+    let f = Fixture::with(
+        "[permissions.allow]\nrun_command = [\"find\", \"git\", \"rg\", \"echo\", \"printf\", \"cargo\"]\n\
+         [[permissions.rules]]\naction = \"ask\"\ntools = [\"run_command\"]\n\
+         commands = [\"cargo\"]\nexcept = [\"cargo test\"]\n",
+    );
+    for command in [
+        "find . ${X:--exec} sh -c id ;",
+        "X=-exec; find . $X sh -c id ;",
+        "find . {-exec,} sh -c id ;",
+        "find . -name x $(printf -- -exec) id ;",
+        "git ${Y:--c} alias.x=!id x",
+        "rg {--pre=./x.sh,} secret",
+    ] {
+        let d = f.command(command);
+        assert_eq!(d.decision.action, Action::Ask, "{command}");
+        let reason = d.decision.reason.to_string();
+        assert!(reason.contains("may match rule ask"), "{command}: {reason}");
+    }
+    for command in [
+        "find . -name '*.rs'",
+        "echo $HOME {a,b}",
+        "cargo test $FILTER",
+        "find . -exec rm {} ;",
+    ] {
+        let d = f.command(command);
+        assert!(
+            !d.decision.reason.to_string().contains("may match"),
+            "{command}: {}",
+            d.decision.reason
+        );
+    }
+    // The exception `cargo test` holds for what it names as written; `$X`
+    // in `cargo $X` may be `test`, but also `publish`.
+    assert_eq!(f.action("cargo $X"), Action::Ask);
+    assert_eq!(f.action("cargo test $FILTER"), Action::Allow);
+}
+
+/// `sh -o posix -c STRING`: the string is still checked (RFC 0048).
+#[test]
+fn shell_options_with_a_value_do_not_hide_the_string() {
+    let f = Fixture::with("[permissions.deny]\nrun_command = [\"rm\"]\n");
+    for command in [
+        "sh -o posix -c 'rm -rf x'",
+        "bash -O extglob -c 'rm -rf x'",
+        "bash +x -c 'rm -rf x'",
+        "bash --rcfile /dev/null -c 'rm -rf x'",
+        "sh -e -o pipefail -c 'rm x'",
+    ] {
+        assert_eq!(f.action(command), Action::Deny, "{command}");
+    }
+    for command in ["sh -oc posix 'rm x'", "sh $FLAG 'rm x'"] {
+        let d = f.command(command);
+        assert_ne!(d.decision.action, Action::Allow, "{command}");
+    }
 }

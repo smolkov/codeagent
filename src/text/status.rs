@@ -1,7 +1,8 @@
 //! The status of a session as sections of rows (see `spec/tui-status.md`, "Status
 //! box"): the TUI draws them in a box, `codeagent chat` prints them as text.
 
-use crate::agent::{State, date_of};
+use crate::clock::date_of;
+use crate::events::State;
 use crate::protocol::{SessionStatus, Stats, ToolCounts, TurnCounts};
 
 use super::{short_tokens, tokens};
@@ -138,6 +139,9 @@ pub fn sections(status: &SessionStatus, options: &Options<'_>) -> Vec<Section> {
     let mut sections = vec![session(status, options), model(status, options)];
     if let Some(turn) = this_turn(status) {
         sections.push(turn);
+    }
+    if let Some(background) = background(status, options) {
+        sections.push(background);
     }
     sections.push(totals(status, options));
     sections.push(tools(&status.stats));
@@ -328,6 +332,14 @@ fn model(status: &SessionStatus, options: &Options<'_>) -> Section {
             rows.push(row("context", tokens(stats.context_tokens)));
         }
     }
+    // Images of the image model (RFC 0047).
+    for (model, counts) in &stats.images {
+        let images = match counts.images {
+            1 => "1 image".to_owned(),
+            n => format!("{n} images"),
+        };
+        rows.push(row("images", format!("{images}  {model}")));
+    }
     if stats.model_changes > 0 {
         let mut value = stats.model_changes.to_string();
         if let Some(first) = &stats.first_model {
@@ -376,6 +388,50 @@ fn this_turn(status: &SessionStatus) -> Option<Section> {
     Some(Section {
         title: "This turn".to_owned(),
         head: String::new(),
+        rows,
+    })
+}
+
+/// The background commands (RFC 0046): the running ones numbered, for
+/// the keys that stop them.
+fn background(status: &SessionStatus, options: &Options<'_>) -> Option<Section> {
+    if status.background.is_empty() {
+        return None;
+    }
+    let rule = options.rule();
+    let mut number = 0;
+    let rows = status
+        .background
+        .iter()
+        .map(|job| {
+            let size = bytes(job.bytes);
+            match job.end {
+                None => {
+                    number += 1;
+                    let ran = duration(status.now.saturating_sub(job.started));
+                    row(
+                        &format!("{number} {}", job.id),
+                        format!("{}{rule}running {ran}{rule}{size}", job.command),
+                    )
+                }
+                Some(end) => {
+                    let ended = match end {
+                        crate::tools::jobs::End::Exit(code) => format!("exit code {code}"),
+                        crate::tools::jobs::End::Signal(sig) => format!("signal {sig}"),
+                        crate::tools::jobs::End::Unknown => "ended".to_owned(),
+                    };
+                    row(
+                        &format!("  {}", job.id),
+                        format!("{}{rule}{ended}{rule}{size}", job.command),
+                    )
+                }
+            }
+        })
+        .collect();
+    let running = status.background.iter().filter(|j| j.end.is_none()).count();
+    Some(Section {
+        title: "Background".to_owned(),
+        head: format!("{running} running"),
         rows,
     })
 }
@@ -614,7 +670,7 @@ pub(crate) mod tests {
     pub(crate) fn saved() -> SessionStatus {
         let mut stats = Stats::default();
         stats.count(
-            &crate::agent::SessionEvent::Usage {
+            &crate::events::SessionEvent::Usage {
                 input_tokens: 1200,
                 output_tokens: 30,
                 cache_read_tokens: 0,
@@ -639,6 +695,8 @@ pub(crate) mod tests {
                 question: None,
                 usage: TokenTotals::default(),
                 tmp: None,
+                running: None,
+                agent: "build".into(),
             },
             stats,
             clients: Vec::new(),
@@ -650,6 +708,7 @@ pub(crate) mod tests {
             skills: Vec::new(),
             model: None,
             limits: None,
+            background: Vec::new(),
             now: 1_793_491_200_000 + 90_000,
             server: Status {
                 pid: 7,

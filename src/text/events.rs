@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::agent::{CallState, EndReason, SessionEvent, ToolCallEvent};
+use crate::events::{CallState, EndReason, SessionEvent, ToolCallEvent};
 use crate::tools::group;
 
 use super::{cut, marker};
@@ -56,7 +56,9 @@ impl Renderer {
                 if let Some(summary) = &call.summary {
                     self.summaries.insert(call.id.clone(), summary.clone());
                 }
-                if call.state.is_final() {
+                // The task list is for the user of a session, not of a run.
+                let quiet = call.name == crate::tools::todo::NAME && call.state == CallState::Done;
+                if call.state.is_final() && !quiet {
                     let summary = self.summaries.get(&call.id).map(String::as_str);
                     out.push_str(&tool_line(call, summary, self.unicode));
                     out.push('\n');
@@ -222,6 +224,17 @@ fn result_summary(tool: &str, state: CallState, text: &str) -> String {
             }
         }
         ("lsp", CallState::Done) => lsp_result(&lines),
+        // `PNG 1024×1024, 1.3 MB`, or `2 images` (RFC 0047).
+        ("generate_image", CallState::Done) => match lines.as_slice() {
+            [one] => one
+                .split_once(" (")
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .map_or_else(|| (*one).to_owned(), |(inside, _)| inside.to_owned()),
+            more => match more.iter().filter(|l| !l.contains(" made ")).count() {
+                1 => "1 image".to_owned(),
+                n => format!("{n} images"),
+            },
+        },
         // `saved: 1 finding` gives `1 finding`.
         ("report", CallState::Done) => {
             let first = lines.first().copied().unwrap_or_default();

@@ -50,6 +50,8 @@ pub enum Action {
     CopyAnswer,
     /// `Ctrl-T`: show or hide the calls of the last turn.
     ToggleCalls,
+    /// `Shift-Tab` in the input: the next agent of the round (RFC 0036).
+    NextAgent,
     /// `Ctrl-V` or `Alt-V` in the input: an image or text from the
     /// clipboard (RFC 0034).
     PasteClipboard,
@@ -91,6 +93,7 @@ pub fn action(key: KeyEvent, focus: Focus) -> Action {
         KeyCode::Char('p') if ctrl(key) => return Action::PreviousSession,
         KeyCode::Char('y') if ctrl(key) => return Action::CopyAnswer,
         KeyCode::Char('t') if ctrl(key) => return Action::ToggleCalls,
+        KeyCode::BackTab if focus == Focus::Input => return Action::NextAgent,
         KeyCode::Tab | KeyCode::BackTab => return Action::SwitchFocus,
         _ => {}
     }

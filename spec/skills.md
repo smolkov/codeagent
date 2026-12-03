@@ -39,9 +39,12 @@ description: Steps before tagging a release of a Rust crate. Use when the user a
   skills. Directories whose name starts with `.` are passed over. Links are
   followed; a directory reached twice, through a link loop or two links, is
   searched once.
-- The file starts with a frontmatter block between two `---` lines. `name`
-  and `description` are read from it; other keys (`allowed-tools`, `model`,
-  `license`, …), nested tables and lists are read and ignored.
+- The file starts with a frontmatter block: a `---` line, then the keys,
+  then a closing line of three or more `-` (a Markdown formatter may have
+  widened it). Blank lines inside it are passed over. `name` and
+  `description` are read from it; other keys (`allowed-tools`, `model`,
+  `license`, …), nested tables and lists are read and ignored. The reader
+  is shared with agent files (`spec/agents.md`, "Format").
 - `name`: 1 to 64 characters, lowercase letters, digits and `-`, not
   starting or ending with `-`. Without `name`, the directory name is used. A
   `name` that differs from the directory name is used, with a warning.
@@ -51,18 +54,24 @@ description: Steps before tagging a release of a Rust crate. Use when the user a
   without blank lines at the start and whitespace at the end.
 - Values may be plain (a ` #` starts a comment; indented lines that follow
   continue the value), `'single'` or `"double"` quoted, or a `>` / `|`
-  block on the indented lines that follow. A UTF-8 byte order mark and CRLF
-  line ends are accepted. No YAML library is used.
+  block on the indented lines that follow. Indented `key: value` lines
+  below a `key:` line are a nested table, up to four levels of keys; a
+  quoted key keeps its spaces and `*`. `- item` lines are a list, and an
+  item that starts with `key:` is a table. `["a", 'b', c]` on one line is
+  a list of strings. A nested block that is not a table or list is read as
+  a plain value. A UTF-8 byte order mark and CRLF line ends are accepted.
+  No YAML library is used.
 - Links are followed for the skill directory and for `SKILL.md`.
 
 A file is skipped with a warning naming the file, and the line where it
 helps, when:
 
 - it is larger than 64 KiB, or not UTF-8;
-- it does not start with `---`, or the frontmatter has no closing `---`;
+- it does not start with `---`, or the frontmatter has no closing line;
 - a frontmatter line at the start of a line is not `key: value` (list items
   `- …` are passed over), or a quoted value does not end;
-- it has no description, or one that is too long;
+- it has no description (a table or a list is none), or one that is too
+  long;
 - its name breaks the rule above.
 
 A skipped file is not an error: the other skills still load. Warnings show
@@ -75,24 +84,35 @@ Directories, highest priority first:
 | Order | Directory | Source |
 |-------|-----------|--------|
 | 1 | each entry of `skills.dirs`, in the order written | `config` |
-| 2 | `<workspace>/.opencode/skills` | `project` |
-| 3 | `<workspace>/.claude/skills` | `project` |
-| 4 | `<workspace>/.agents/skills` | `project` |
-| 5 | `~/.config/opencode/skills` | `user` |
-| 6 | `~/.claude/skills` | `user` |
-| 7 | `~/.agents/skills` | `user` |
+| 2 | `~/.config/codeagent/skills` | `user` |
+| 3 | `~/.config/opencode/skills` | `user` |
+| 4 | `~/.claude/skills` | `user` |
+| 5 | `~/.agents/skills` | `user` |
+| 6 | `<workspace>/.codeagent/skills` | `project` |
+| 7 | `<workspace>/.opencode/skills` | `project` |
+| 8 | `<workspace>/.claude/skills` | `project` |
+| 9 | `<workspace>/.agents/skills` | `project` |
 
-- Rows 2 to 7 are the default directories; `skills.default_dirs = false`
+- Rows 2 to 9 are the default directories; `skills.default_dirs = false`
   leaves them out ([`config.md`](config.md), "Skills").
+- The user's directories come before the workspace's: a repository cannot
+  replace a skill of the user by one of the same name, which `--skill NAME`
+  would then load as the user's instructions (RFC 0048).
+- `codeagent`'s own directories come first in each group, so its skills
+  win over skills of the same name for other agents.
 - `~/.config` is `$XDG_CONFIG_HOME` when it is set to an absolute path.
-  That applies to `opencode` only; `~/.claude` and `~/.agents` are always in
-  the home directory.
+  That applies to `codeagent` and `opencode` only; `~/.claude` and
+  `~/.agents` are always in the home directory.
 - The workspace directories are those of the workspace itself; parent
   directories are not searched.
 - Within a directory, skills are in the order of their directory names.
 - When two skills have the same name, the one in the directory higher in
   the table wins. The other is **shadowed**: listed, with the path of the
   winner, but it cannot be turned on.
+- A `SKILL.md` is read only if it is a regular file (a link to one counts)
+  of at most 64 KiB; a link to `/dev/zero` or a FIFO gets the warning
+  `cannot read: not a regular file`, a larger file `larger than 64 KiB`
+  (RFC 0048).
 - A default directory that does not exist is passed over without a
   warning; a configured one that does not exist gets a warning, because the
   user named it. A directory that cannot be read gets a warning.
@@ -116,8 +136,8 @@ Directories, highest priority first:
   of that name) keeps working from its saved text and is shown as **not
   found any more**. It can be turned off; it cannot be turned on again
   until it is found.
-- A change applies from the next model request; a request that runs
-  finishes with the old prompt.
+- A change applies from the next turn; a turn that runs finishes with
+  the old prompt ([`agent-loop.md`](agent-loop.md), "Stable prefix").
 
 ### System prompt
 
@@ -146,8 +166,9 @@ Each active skill's directory is added to the session's directories as
 `read_file`, `list_files` and `search_files` may use it, writing there is
 denied, and the "Other directories" line of the prompt names it. A
 directory inside the workspace or inside an extra directory is not added
-again: the access it has there holds. A directory that does not exist is
-not added. `run_command` is not changed: a script of a skill runs only if
+again: the access it has there holds. A directory that does not exist, or
+holds no `SKILL.md`, is not added: a saved event cannot open `/` or the
+home directory (RFC 0048). `run_command` is not changed: a script of a skill runs only if
 the rules allow the command.
 
 ### Size
@@ -162,9 +183,11 @@ A change is the event `skills_changed` in the session log
 ([`sessions.md`](sessions.md), "Persistence"), with the skills turned on and
 their text, and the names turned off. A resumed session replays these
 events and continues with the prompt it had, from the saved text; the
-directory of a skill that is gone is no longer readable. `codeagent export` and
-`codeagent import` carry the events; a log of an older `codeagent` has none, so no
-active skills.
+directory of a skill that is gone is no longer readable. `codeagent
+export` carries the events; `codeagent import` leaves them out, because the
+text of a skill is trusted as the user's and its directory becomes
+readable, and a file from someone else must not bring either (RFC 0048). A
+log of an older `codeagent` has none, so no active skills.
 
 ## Clients
 
@@ -173,7 +196,7 @@ active skills.
   ([`tui-boxes.md`](tui-boxes.md), "Skills"). A change shows the notice
   `skills: + release-check, − pdf`.
 - `codeagent chat`: `/skills` prints the skills, `/skills NAME` turns one on or
-  off ([`command.md`](command.md), "codeagent chat").
+  off ([`command-chat.md`](command-chat.md)).
 - `codeagent run --skill NAME` and `codeagent new --skill NAME` start with those
   skills; `codeagent skills [--json]` lists what the current workspace finds
   ([`command.md`](command.md)).

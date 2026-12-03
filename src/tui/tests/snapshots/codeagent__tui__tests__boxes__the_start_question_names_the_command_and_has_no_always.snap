@@ -17,4 +17,4 @@ command: rust-analyzer  It may run build scripts and macros of the project.
 >                                                                               
 ────────────────────────────────────────────────────────────────────────────────
   asking · /help · Ctrl-D detach                                                
-  project · ~/ws/project · anthropic/sonnet · 1/1 · 0/200k
+  project · ~/ws/project · build · anthropic/sonnet · 1/1 · 0/200k

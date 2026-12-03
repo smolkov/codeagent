@@ -57,7 +57,7 @@ edit: src/parse.rs  asks: default for edit_file
 > _
 ──────────────────────────────────────────────────────────────────────────────
   asking · Esc cancel · /help · Ctrl-D detach
-  project · ~/ws/project · anthropic/sonnet · 1/3 ●1 · 12.3k/200k · in 45.1k out 3.2k
+  project · ~/ws/project · build · anthropic/sonnet · 1/3 ●1 · 12.3k/200k · in 45.1k out 3.2k
 ```
 
 There is no box around the screen: the conversation takes the full width, and
@@ -70,7 +70,7 @@ plain lines set off the prompt bar and the input. From top to bottom:
 | Prompt bar     | Shown only while a question (permission or limit) is open; replaces nothing else. |
 | Input          | Multi-line editor for the next user message, with a line above and below it. Covered while a question from the model or a box is open: they take its rows (see [Questions from the model](tui-questions.md#questions-from-the-model), [Boxes](#boxes)). |
 | Status row     | Current state (idle, waiting for model, running tool, asking), turn counters, key hints. |
-| Session row    | Session name, workspace path, provider and model (`anthropic/sonnet`), position among all sessions (`1/3`), number of other sessions waiting for an answer (`●1`), context usage (tokens used / limit; only the tokens if the server does not list the model, nothing until the first count), tokens the session has used (`in 45.1k out 3.2k`). |
+| Session row    | Session name, workspace path, the session's agent (`build` too, in the agent's `color` when it has one; see [`agents.md`](agents.md)), provider and model (`anthropic/sonnet`), position among all sessions (`1/3`), number of other sessions waiting for an answer (`●1`), context usage (tokens used / limit; only the tokens if the server does not list the model, nothing until the first count), tokens the session has used (`in 45.1k out 3.2k`). |
 
 While the session works and no question is open, the activity line takes the
 last row of the conversation area, with an empty row above it:
@@ -91,7 +91,7 @@ is resized.
 
 The boxes that commands open lie at the bottom of the screen, in the place
 of the input, as a question from the model does (RFC 0024): the model
-picker, the session list, the skills box, the status box (both tabs), the
+picker, the session list, the skills box, the agent box, the status box (both tabs), the
 language servers, the theme list, help and the delete confirmation.
 
 ```
@@ -110,7 +110,7 @@ anthropic
 Enter select ─ Space default ─ Esc cancel
 ──────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach
-  project · ~/ws/project · anthropic/sonnet · 1/3 · 12.3k/200k
+  project · ~/ws/project · build · anthropic/sonnet · 1/3 · 12.3k/200k
 ```
 
 - A box takes the rows of the input and of the rules around it, directly
@@ -149,6 +149,7 @@ Enter select ─ Space default ─ Esc cancel
 | `PgUp` / `PgDn`      | Scroll the conversation. |
 | `Ctrl-Home` / `Ctrl-End` | Jump to start / end of the conversation. |
 | `Tab`                | Move focus between input and conversation. |
+| `Shift-Tab`          | In input focus: set the next agent of the round (see [Agents](tui-boxes.md#agents)). In conversation focus: move the focus, as `Tab`. In the command list and the value list: complete, as `Tab`. |
 | `Enter` (conversation focus) | Expand or collapse the selected tool call; on a tool group, open or close it. |
 | `Up` / `Down` (conversation focus) | Select the previous / next entry. A closed tool group is one entry; the calls of an open one are entries of their own. |
 | `o` (conversation focus) | Open the selected tool call in the [details view](tui-conversation.md#details-view). On a closed tool group it does nothing but say `o opens a tool call`. |

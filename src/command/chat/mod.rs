@@ -1,5 +1,5 @@
 //! `codeagent chat`: a conversation with a session in the terminal, and
-//! answering questions without the TUI (see `spec/command.md`, "codeagent chat").
+//! answering questions without the TUI (see `spec/command-chat.md`).
 
 mod questions;
 mod talk;
@@ -14,11 +14,12 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::{Context, Execute};
-use crate::agent::{Answer, Question, now_secs};
 use crate::client::{Client, Connect};
+use crate::clock::now_secs;
 use crate::complete;
 use crate::config::Symbols;
 use crate::error::{Error, Result};
+use crate::events::{Answer, Question};
 use crate::output::{note, write_stdout};
 use crate::protocol::{Request, SessionInfo};
 use crate::runtime::current_thread;
@@ -55,6 +56,15 @@ pub struct Chat {
         add = ArgValueCompleter::new(complete::models)
     )]
     pub model: Option<String>,
+    /// The agent: of a new session (default: `agents.default`), or the
+    /// agent to switch an existing one to. `codeagent agents` lists them.
+    #[arg(
+        long,
+        value_name = "NAME",
+        conflicts_with_all = ["list", "questions", "id"],
+        add = ArgValueCompleter::new(complete::agents)
+    )]
+    pub agent: Option<String>,
     /// Only answer questions of the named sessions (default: all), without
     /// their conversations.
     #[arg(long, conflicts_with_all = ["list", "id"])]
@@ -112,6 +122,7 @@ impl Execute for Chat {
                 talk::Target::Attach {
                     name: name.to_owned(),
                     model: self.model.clone(),
+                    agent: self.agent.clone(),
                 },
             ),
             Mode::Continue => talk::talk(
@@ -123,8 +134,10 @@ impl Execute for Chat {
                         self.model.clone(),
                         None,
                         Vec::new(),
+                        self.agent.clone(),
                     )?,
                     model: self.model.clone(),
+                    agent: self.agent.clone(),
                 },
             ),
             Mode::New(dir) => talk::talk(
@@ -135,6 +148,7 @@ impl Execute for Chat {
                     self.model.clone(),
                     dir.as_deref(),
                     Vec::new(),
+                    self.agent.clone(),
                 )?),
             ),
         }
@@ -399,6 +413,7 @@ mod tests {
             name: None,
             resume: false,
             model: None,
+            agent: None,
             questions: false,
             list: false,
             json: false,

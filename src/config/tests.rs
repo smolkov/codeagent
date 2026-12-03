@@ -600,15 +600,27 @@ fn detailed_rule_errors() {
         ),
         (
             "action = \"deny\"\ntools = [\"read\", \"run_command\"]",
-            "mixes file tools and run_command",
+            "mixes file tools, run_command and fetch_url",
         ),
         (
             "action = \"deny\"\ntools = [\"run_command\"]\npaths = [\"x\"]",
-            "`paths` is for file tools",
+            "`paths` does not fit these tools; use `commands` for run_command",
         ),
         (
             "action = \"deny\"\ntools = [\"edit\"]\ncommands = [\"x\"]",
-            "`commands` is for run_command",
+            "`commands` does not fit these tools; use `paths` for file tools",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"fetch_url\"]\npaths = [\"x\"]",
+            "`paths` does not fit these tools; use `hosts` for fetch_url",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"web\"]\nhosts = [\"https://x.org\"]",
+            "no scheme, path or port",
+        ),
+        (
+            "action = \"deny\"\ntools = [\"web\", \"read\"]",
+            "mixes file tools, run_command and fetch_url",
         ),
         (
             "action = \"allow\"\ntools = [\"edit\"]\nmessage = \"m\"",
@@ -654,9 +666,9 @@ fn builtin_except() {
         }
     }
     // Every shipped pattern parses: secret files, `.git`, then the
-    // options of find, git, rg, tar, rsync and ssh (RFC 0035).
+    // options of find, git, rg, tar, rsync and ssh (RFC 0035, RFC 0048).
     let counts: Vec<usize> = p.builtin.iter().map(|r| r.patterns.len()).collect();
-    assert_eq!(counts, [2, 7, 2, 3, 4, 7, 1, 4, 2, 2]);
+    assert_eq!(counts, [2, 7, 2, 3, 6, 7, 1, 4, 2, 2]);
 
     // The text of a built-in command pattern lifts that pattern only.
     let config = ok(&with("[permissions]\nbuiltin_except = [\"git config\"]\n"));
@@ -717,6 +729,35 @@ fn ask_user_key() {
     assert!(
         e.iter()
             .any(|e| e.contains("a project file may not set ask_user to allow")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn todo_key() {
+    assert!(!ok(BASE).permissions.todo_denied);
+    assert!(
+        ok(&with("[permissions]\ntodo = \"deny\"\n"))
+            .permissions
+            .todo_denied
+    );
+    let e = errs(&with("[permissions]\ntodo = \"ask\"\n"), None);
+    assert!(
+        e.iter()
+            .any(|e| e.contains("permissions.todo") && e.contains("allow or deny")),
+        "{e:?}"
+    );
+    let config = load_with(
+        &with(""),
+        Some("[permissions]\ntodo = \"deny\"\n"),
+        &Environment::default(),
+    )
+    .unwrap();
+    assert!(config.permissions.todo_denied);
+    let e = errs(&with(""), Some("[permissions]\ntodo = \"allow\"\n"));
+    assert!(
+        e.iter()
+            .any(|e| e.contains("a project file may not set todo to allow")),
         "{e:?}"
     );
 }
@@ -1489,6 +1530,102 @@ fn project_may_not_set_skills() {
 }
 
 #[test]
+fn agents_table() {
+    use crate::config::Agents;
+    assert_eq!(ok(BASE).agents, Agents::default());
+    assert_eq!(ok(BASE).agents.default, "build");
+    let env = Environment {
+        home: Some(PathBuf::from("/home/u")),
+        ..Environment::default()
+    };
+    let config = load_with(
+        &with("[agents]\ndirs = [\"~/team\"]\ndefault_dirs = false\ndefault = \"team/analyst\"\n"),
+        None,
+        &env,
+    )
+    .unwrap();
+    assert_eq!(
+        config.agents,
+        Agents {
+            dirs: vec![PathBuf::from("/home/u/team")],
+            default_dirs: false,
+            default: "team/analyst".into(),
+        }
+    );
+}
+
+#[test]
+fn agents_errors() {
+    let e = errs(
+        &with("[agents]\ndirs = [\"team\"]\ndefault = \"Big Agent\"\n"),
+        None,
+    );
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert!(
+        e[0].contains("agents.dirs: `team` must be an absolute path"),
+        "{e:?}"
+    );
+    assert!(
+        e[1].contains("agents.default: `Big Agent` is not an agent name"),
+        "{e:?}"
+    );
+    let e = errs(&with("[agents]\nmode = \"x\"\n"), None);
+    assert_eq!(e.len(), 1, "{e:?}");
+}
+
+/// An agent's tool defaults (RFC 0036): a trusted agent's replace the user
+/// file's, but a project file's stricter one still wins; an agent that is
+/// not trusted only makes a default stricter.
+#[test]
+fn agent_tool_defaults() {
+    use crate::config::{Action, Tool};
+    let config = load_with(
+        &with("[permissions]\nedit_file = \"deny\"\nrun_command = \"ask\"\n"),
+        Some("[permissions]\nwrite_file = \"deny\"\n"),
+        &Environment::default(),
+    )
+    .unwrap();
+    let p = &config.permissions;
+    let trusted = p.with_agent(
+        &[
+            (Tool::EditFile, Action::Allow),
+            (Tool::WriteFile, Action::Allow),
+            (Tool::RunCommand, Action::Deny),
+        ],
+        Vec::new(),
+        true,
+    );
+    assert_eq!(trusted.action(Tool::EditFile), Action::Allow);
+    assert_eq!(trusted.action(Tool::WriteFile), Action::Deny);
+    assert_eq!(trusted.action(Tool::RunCommand), Action::Deny);
+    let untrusted = p.with_agent(
+        &[
+            (Tool::EditFile, Action::Allow),
+            (Tool::RunCommand, Action::Deny),
+            (Tool::ReadFile, Action::Ask),
+        ],
+        Vec::new(),
+        false,
+    );
+    assert_eq!(untrusted.action(Tool::EditFile), Action::Deny);
+    assert_eq!(untrusted.action(Tool::RunCommand), Action::Deny);
+    assert_eq!(untrusted.action(Tool::ReadFile), Action::Ask);
+    // The files' own defaults are kept for the next agent.
+    assert_eq!(p.action(Tool::RunCommand), Action::Ask);
+}
+
+/// A repository may bring agent files, but it cannot choose which one runs.
+#[test]
+fn project_may_not_set_agents() {
+    let e = errs(BASE, Some("[agents]\ndefault = \"analyst\"\n"));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with("project.toml:1: agents: only allowed in the user file"),
+        "{e:?}"
+    );
+}
+
+#[test]
 fn history_settings() {
     use crate::config::HistorySettings;
     assert_eq!(ok(BASE).history, HistorySettings::default());
@@ -1752,4 +1889,110 @@ fn an_api_key_in_a_file_others_can_read_gives_a_warning() {
     std::fs::write(&file, BASE).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(load(&options(&file)).unwrap().warnings.is_empty());
+}
+
+/// A repository's project file that never ends or is too large is an
+/// error, not read (RFC 0048).
+#[test]
+fn a_project_file_must_be_a_bounded_regular_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("config.toml"), BASE).unwrap();
+    let options = save_options(tmp.path(), Environment::default());
+    let project = options.workspace.join(".codeagent");
+    std::fs::create_dir_all(&project).unwrap();
+    let file = project.join("config.toml");
+    std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+    let e = load(&options).unwrap_err().to_string();
+    assert!(e.contains("cannot read: not a regular file"), "{e}");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, vec![b'#'; 1024 * 1024 + 1]).unwrap();
+    let e = load(&options).unwrap_err().to_string();
+    assert!(e.contains("cannot read: larger than 1024 KiB"), "{e}");
+    std::fs::write(&file, "default_model = \"qwen\"\n").unwrap();
+    assert!(load(&options).is_ok());
+}
+
+/// An OpenAI provider with a chat model and an image model (RFC 0047).
+const IMAGES: &str = "[providers.openai]\napi = \"openai-compatible\"\nbase_url = \"https://api.openai.com/v1\"\n\
+    [providers.openai.models.image]\nid = \"gpt-image-1\"\nkind = \"image\"\n";
+
+#[test]
+fn image_models_and_the_image_model_key() {
+    let config = ok(&with(&format!(
+        "{IMAGES}[tools]\nimage_model = \"openai/image\"\n"
+    )));
+    let (provider, model) = config.image().unwrap();
+    assert_eq!(
+        (provider.name.as_str(), model.id.as_str()),
+        ("openai", "gpt-image-1")
+    );
+    assert_eq!(model.kind, ModelKind::Image);
+    assert!(!model.images);
+    // The short form works too; without the key the tool is not offered.
+    let config = ok(&with(&format!(
+        "{IMAGES}[tools]\nimage_model = \"image\"\n"
+    )));
+    assert_eq!(config.image_model.unwrap().to_string(), "openai/image");
+    let config = ok(&with(IMAGES));
+    assert!(config.image_model.is_none());
+    // An image model is no session's model.
+    assert!(config.resolve_model("openai/image").is_err());
+    assert!(config.resolve_model("image").is_err());
+    assert!(config.resolve_model("local/qwen").is_ok());
+}
+
+#[test]
+fn image_model_errors() {
+    let e = errs(&with("[tools]\nimage_model = \"local/qwen\"\n"), None);
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].contains("tools.image_model: `local/qwen` is a chat model"),
+        "{e:?}"
+    );
+    let e = errs(&with("[tools]\nimage_model = \"openai/none\"\n"), None);
+    assert!(
+        e[0].contains("tools.image_model: unknown image model `openai/none`"),
+        "{e:?}"
+    );
+    let e = errs(
+        &with("[providers.anthropic.models.draw]\nid = \"x\"\nkind = \"image\"\n"),
+        None,
+    );
+    assert!(
+        e[0].contains("draw.kind: the anthropic API makes no images"),
+        "{e:?}"
+    );
+    let e = errs(
+        &with("[providers.local.models.odd]\nid = \"x\"\ncontext_window = 1\nkind = \"video\"\n"),
+        None,
+    );
+    assert!(
+        e[0].contains("odd.kind: unknown kind `video`; use chat or image"),
+        "{e:?}"
+    );
+    // default_model and commit.model name chat models only.
+    let e = errs(
+        &format!(
+            "{}\n{IMAGES}",
+            BASE.replace("anthropic/sonnet", "openai/image")
+        ),
+        None,
+    );
+    assert!(
+        e[0].contains("default_model: unknown model `openai/image`"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn project_may_not_set_tools() {
+    let e = errs(
+        &with(IMAGES),
+        Some("[tools]\nimage_model = \"openai/image\"\n"),
+    );
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with("project.toml:1: tools: only allowed in the user file"),
+        "{e:?}"
+    );
 }

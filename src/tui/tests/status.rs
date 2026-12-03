@@ -10,7 +10,7 @@ pub(super) const CREATED: u64 = 1_793_491_200;
 
 /// A status after a turn with tool calls and questions, `state` now.
 pub(super) fn status_of(state: State) -> crate::protocol::SessionStatus {
-    use crate::agent::{ToolCallEvent, TurnEnd};
+    use crate::events::{ToolCallEvent, TurnEnd};
     use crate::protocol::{
         ClientInfo, DirInfo, LimitsInfo, ModelStatus, SessionStatus, Stats, Status,
     };
@@ -154,6 +154,7 @@ pub(super) fn status_of(state: State) -> crate::protocol::SessionStatus {
             max_requests: 50,
             max_tool_calls: 120,
         }),
+        background: Vec::new(),
         now: t + 7_800_000,
         server: Status {
             pid: 4242,
@@ -330,4 +331,74 @@ fn a_retry_is_a_notice() {
         reason: "rate limited".into(),
     }));
     assert!(kinds(&app).contains(&Kind::Notice("retrying (2/3): rate limited".into())));
+}
+
+/// A status with two background commands, one running (RFC 0046).
+fn with_background() -> crate::protocol::SessionStatus {
+    use crate::tools::jobs::{End, JobInfo};
+    let mut status = status_of(State::Idle);
+    status.background = vec![
+        JobInfo {
+            id: "bg1".into(),
+            command: "cargo build".into(),
+            started: status.now - 60_000,
+            end: Some(End::Exit(0)),
+            bytes: 2048,
+        },
+        JobInfo {
+            id: "bg2".into(),
+            command: "npm run dev".into(),
+            started: status.now - 125_000,
+            end: None,
+            bytes: 300,
+        },
+    ];
+    status
+}
+
+#[test]
+fn background_commands_are_listed_and_stopped_with_a_digit() {
+    let mut app = app();
+    command(&mut app, "/status");
+    app.update(status_answer(with_background()));
+    let text = screen(&mut app, 100, 70);
+    assert!(text.contains("Background     1 running"), "{text}");
+    assert!(text.contains("1 bg2"), "{text}");
+    assert!(
+        text.contains("npm run dev ─ running 2m 05s ─ 300 B"),
+        "{text}"
+    );
+    assert!(text.contains("cargo build ─ exit code 0 ─ 2 kB"), "{text}");
+    assert!(text.contains("1 stop"), "{text}");
+    // A running command keeps the box asking, also while the session idles.
+    assert_eq!(status_requests(&app.update(Input::Tick)).len(), 1);
+    app.update(status_answer(with_background()));
+
+    // A digit without a running command of that number does nothing.
+    app.update(ch('2'));
+    assert!(app.status_box.as_ref().unwrap().confirm.is_none());
+    // `1` asks; any key but `y` says no and leaves the box open.
+    app.update(ch('1'));
+    assert!(screen(&mut app, 100, 70).contains("stop bg2 (npm run dev)? y yes"));
+    let effects = app.update(key(KeyCode::Esc));
+    assert!(requests(&effects).is_empty());
+    assert!(app.status_box.is_some());
+    // `y` sends the request.
+    app.update(ch('1'));
+    let effects = app.update(ch('y'));
+    assert_eq!(
+        requests(&effects),
+        [Request::StopCommand {
+            session: "project".into(),
+            id: "bg2".into(),
+        }]
+    );
+    app.update(Input::Response {
+        request: Request::StopCommand {
+            session: "project".into(),
+            id: "bg2".into(),
+        },
+        result: Ok(Payload::Done),
+    });
+    assert!(screen(&mut app, 100, 70).contains("bg2 stopped"));
 }

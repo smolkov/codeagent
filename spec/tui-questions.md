@@ -36,7 +36,7 @@ The TUI:
 Edits are shown as a unified diff with added lines green and removed lines
 red. Commands are shown exactly as they will run, with the working directory.
 
-Starting a language server (see [`tools.md`](tools.md), "lsp") is asked in
+Starting a language server (see [`tools-lsp.md`](tools-lsp.md), "lsp") is asked in
 the same prompt bar, below the `lsp` call's own details:
 
 ```
@@ -49,7 +49,7 @@ It has no `a`: "yes" already lasts for the session.
 
 
 A question whose text holds hidden characters (control characters,
-bidirectional controls, zero-width characters) shows them as `⟨U+202E⟩`
+bidirectional controls, zero-width and other invisible characters) shows them as `⟨U+202E⟩`
 (`␛` for `ESC`) and starts with the line `note: this question contains N
 hidden characters, shown as ⟨…⟩` in the warning colour (RFC 0035; see
 [`command.md`](command.md), "Terminal output"). The answer, and an
@@ -77,7 +77,7 @@ The prompt takes keys only for the prompt bar, as for permission prompts.
 
 ## Questions from the model
 
-A question from the model (`ask_user`, see [`tools.md`](tools.md),
+A question from the model (`ask_user`, see [`tools-model.md`](tools-model.md),
 "ask_user") opens at the bottom of the screen, in the place of the input,
 where the user's eyes are when they type. The tool call line shows
 `ask_user Database` waiting; the session row counts the question in `●`,

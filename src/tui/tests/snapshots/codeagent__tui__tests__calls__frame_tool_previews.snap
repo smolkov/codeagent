@@ -35,4 +35,4 @@ expression: "screen(&mut app, 80, 34)"
 >                                                                               
 ────────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach                                                  
-  project · ~/ws/project · anthropic/sonnet · 1/1 · 0/200k
+  project · ~/ws/project · build · anthropic/sonnet · 1/1 · 0/200k

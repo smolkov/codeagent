@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use serde_json::Value;
 
-use crate::agent::Question;
+use crate::events::Question;
 
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
@@ -19,10 +19,23 @@ pub fn is_bidi(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// Zero-width characters: they hide text or tell two words apart that look
-/// the same.
+/// Invisible characters: they hide text or tell two words apart that look
+/// the same. Zero-width spaces and marks, the soft hyphen, the Arabic
+/// letter mark, the Mongolian vowel separator, the word joiner and
+/// invisible operators, line and paragraph separators, and the tag
+/// characters, which can spell hidden text (RFC 0048).
 fn is_zero_width(c: char) -> bool {
-    matches!(c, '\u{200b}'..='\u{200f}' | '\u{feff}')
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{2029}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
 }
 
 /// Control characters other than newline and tab: C0, DEL and C1.
@@ -206,6 +219,11 @@ mod tests {
         assert_eq!(n, 2);
         let (shown, n) = visible("a\u{1b}b", false);
         assert_eq!((shown.as_ref(), n), ("a\\eb", 1));
+        // More invisible characters (RFC 0048): soft hyphen, Arabic letter
+        // mark, word joiner, line separator, a tag character.
+        let (shown, n) = visible("c\u{ad}a\u{61c}t \u{2060}.e\u{2028}nv\u{e0041}", false);
+        assert_eq!(shown, "c<U+00AD>a<U+061C>t <U+2060>.e<U+2028>nv<U+E0041>");
+        assert_eq!(n, 5);
     }
 
     #[test]

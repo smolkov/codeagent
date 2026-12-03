@@ -296,6 +296,27 @@ Milestones and their order: the "Next milestones" part below.
 - [x] `codeagent -c`, `codeagent chat -c`: the last session of the directory, or a
       new one with a note; `codeagent send -c`: fails without one.
 
+## Agents (RFC 0036)
+
+- [x] Shared frontmatter reader for skills and agents: nested tables,
+      lists, the wider closing line (step 1).
+- [x] Agent files: finding, keys, permissions, trust by real path, the
+      built-in `build` and `plan`, `[agents]` (step 2). The workspace's
+      agents are searched last (security review, finding 1).
+- [x] `codeagent skills` and `/skills` in `codeagent chat` clean text for
+      the terminal (security review, finding 2).
+- [x] Agents in the session: prompt, model, temperature, steps, tools,
+      rules; `agents`, `set_agent`, `agent_changed`; protocol 17 (step 3).
+- [x] Command line: `codeagent agents`, `--agent`, `/agent` in `chat`,
+      the `ls` column (step 4).
+- [x] TUI: the Agents tab, `/agent`, status row, `Shift-Tab` (step 5).
+- [x] TUI: the Running tab and the session list column; `/agents running`
+      in `codeagent chat` (step 6).
+- [ ] Prices of models, for a `COST` column on the Running tab.
+- [ ] Subagents (`mode: subagent`): a later RFC.
+- [ ] Claude Code agent files (`.claude/agents/`): not read yet.
+- [x] Docs (step 7).
+
 ## Skills (RFC 0023)
 
 - [x] `SKILL.md` format and checks; seven default directories and
@@ -304,6 +325,8 @@ Milestones and their order: the "Next milestones" part below.
       `skills_changed` in the log, kept text on resume; protocol 9.
 - [x] TUI `/skills` box and `/skills NAME`, value list, status box line.
 - [x] `/skills` in `codeagent chat`; `codeagent run --skill`, `codeagent new --skill`.
+- [x] `codeagent`'s own directories: `.codeagent/skills` and
+      `~/.config/codeagent/skills`, first in their groups.
 - [ ] Tab completion of skill names for `--skill`.
 - [ ] Try the box with real skill directories of OpenCode and Claude Code.
 
@@ -370,7 +393,9 @@ Milestones and their order: the "Next milestones" part below.
       `Error::io`, `runtime` (no behaviour change).
 - [x] B, the part in RFC 0003: session registry type, `Meta::info`, question
       state machine in the session.
-- [ ] B, the rest: agent split, shared chat answering, `paths`, `signals`.
+- [x] B, the agent split (RFC 0044): the loop in `src/turn/` (`Runner`),
+      events and questions in `src/events/`, `clock`, files by topic.
+- [ ] B, the rest: shared chat answering, `paths`, `signals`.
 - [x] The command layer (RFC 0009): `Execute` and one dispatch, `Context`,
       `command::common`, `text::sessions`, `output::note` and `columns`,
       `codeagent run` in named parts.
@@ -414,6 +439,24 @@ Milestones and their order: the "Next milestones" part below.
       draft)
 - [x] Grouped tool calls in the TUI: `Ran 5 commands`, `tui.group_tools`
       (RFC 0043)
+- [ ] Undo: snapshots of the conversation and of files changed by
+      `edit_file` and `write_file`, `/undo [N]` (RFC 0045, draft)
+- [x] Missing tools (RFC 0046)
+  - [x] `edits` for `edit_file` (step 1)
+  - [x] `todo` (step 2)
+  - [x] `move_file`, `delete_file` (step 3)
+  - [x] `fetch_url` (step 4)
+  - [x] Background commands (step 5)
+- [x] Images from text: `generate_image` with an image model,
+      `[tools] image_model` (RFC 0047)
+  - [x] Image models: `kind = "image"`, `[tools] image_model` (step 1)
+  - [x] Adapters for `openai-compatible` and `gemini` (step 2)
+  - [x] The tool, with reference images and a mask (step 3)
+  - [x] The image back to a chat model that reads images (step 4)
+  - [x] TUI entry, `o` to open, images in `/status` and `/stats` (step 5)
+  - [x] `/image-gen PATH PROMPT` (step 6)
+  - [ ] Try it once against the real OpenAI and Gemini image APIs (the
+        tests use recorded answers).
 
 ## Security (RFC 0035)
 
@@ -429,6 +472,20 @@ Milestones and their order: the "Next milestones" part below.
       `text::safe::terminal` (RFC 0035 testing; left out, see the RFC).
 - [ ] Sandbox for language servers (out of RFC 0035).
 
+## Third security review (RFC 0048)
+
+- [x] Imports without active skills and queued messages; a skill directory
+      is readable only with a `SKILL.md`.
+- [x] Words built at run time ask where a `deny` or `ask` rule may match.
+- [x] Built-in asks for `find -fprint*` and `find -fls`.
+- [x] Project file and `SKILL.md` read only as bounded regular files.
+- [x] The user's skill directories before the workspace's.
+- [x] `sh -o NAME -c STRING`: the string is checked.
+- [x] More invisible characters shown in questions.
+- [ ] RFC 0036 (agents) and RFC 0042 (the model turns on skills): keep
+      these guards; agent files of the repository and imported files may
+      not widen permissions.
+
 ## Dependency advisories (RFC 0037)
 
 - [x] `spec/security.md`: the supply chain and how an advisory is handled.
@@ -440,3 +497,15 @@ Milestones and their order: the "Next milestones" part below.
       the aarch64 binary from `cargo auditable zigbuild` has `.dep-v0`
       (a native release binary passing `cargo audit bin` is checked).
 - [ ] Review `RUSTSEC-2025-0141` (bincode via syntect) by 2027-02-15.
+
+## Pipeline hardening (RFC 0049)
+
+- [x] Release only from `main`; `cargo publish --no-verify`.
+- [x] Live tests built without the keys, run without cargo (`ci/live.sh`);
+      checkouts without the token; no cache in GitLab jobs with artifacts.
+- [x] `ci/workflows.sh` in `ci/check.sh`; `ci/settings.sh`.
+- [x] Set the GitHub settings of `readme.md`, "Release" (tag ruleset,
+      `main` ruleset, `crates-io` reviewer and tag rule, `live`
+      environment, SHA pinning, Dependabot security updates);
+      `sh ci/settings.sh` shows every line `ok`.
+- [ ] Once, on a fork: a tag on a side branch stops in the `version` job.

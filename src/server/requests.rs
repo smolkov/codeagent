@@ -5,14 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::agent::{
-    Agent, SessionEvent, Setup, State, UserInput, now_ms, now_secs, system_prompt, today,
-};
+use crate::clock::{now_ms, now_secs, today};
 use crate::config::{self, Config, LoadOptions};
+use crate::events::{SessionEvent, State};
 use crate::permissions::{SessionRules, Workspace};
 use crate::protocol::{
-    DirInfo, ErrorReply, LimitsInfo, ModelInfo, ModelStatus, Notice, Outcome, Payload, Range,
-    Request, SessionInfo, SessionStatus, SkillsInfo, Stats, Status, Upload,
+    AgentsInfo, DirInfo, ErrorReply, LimitsInfo, ModelInfo, ModelStatus, Notice, Outcome, Payload,
+    Range, Request, SessionInfo, SessionStatus, SkillsInfo, Stats, Status, Upload,
 };
 use crate::scratch::Scratch;
 use crate::session::global::{self, Part, Summary};
@@ -21,6 +20,7 @@ use crate::session::{self, SessionHandle, Spec};
 use crate::skills::{self, Active, Found as FoundSkills};
 use crate::tools::Env;
 use crate::tools::lsp::LspEnv;
+use crate::turn::{Runner, Setup, UserInput, system_prompt};
 
 use super::{Conn, Counted, Entry, Shared, Slot, broadcast, busy, check_name, error_lines, lock};
 
@@ -39,7 +39,7 @@ fn no_session(name: &str) -> ErrorReply {
 /// What a session needs from the configuration: its agent and where it
 /// works.
 struct Built {
-    agent: Agent,
+    agent: Runner,
     place: String,
     path: PathBuf,
     /// `provider/model`.
@@ -126,9 +126,97 @@ impl Shared {
                     .into_iter()
                     .map(|s| s.event)
                     .collect();
-                Ok(crate::agent::active_skills(&log))
+                Ok(crate::events::active_skills(&log))
             }
         }
+    }
+
+    /// The agents found for `workspace` with the current configuration.
+    fn agents(&self, workspace: &Path) -> std::result::Result<crate::agents::Found, ErrorReply> {
+        let config = self.config(workspace)?;
+        Ok(crate::agents::find_for(&config, workspace, &self.load.env))
+    }
+
+    /// The agent of a session, running or saved; `None` is `build`. A
+    /// saved one is not resumed.
+    async fn current_agent(
+        &self,
+        name: &str,
+    ) -> std::result::Result<Option<crate::agents::Chosen>, ErrorReply> {
+        match self.find(name)? {
+            (_, Found::Running(handle)) => handle.agent().await.map_err(ErrorReply::failed),
+            (id, Found::Saved) => {
+                let store = lock(&self.sessions).get(id).and_then(|e| e.store.clone());
+                let Some(store) = store else {
+                    return Ok(None);
+                };
+                let log: Vec<SessionEvent> = store
+                    .stamped()
+                    .map_err(ErrorReply::failed)?
+                    .into_iter()
+                    .map(|s| s.event)
+                    .collect();
+                Ok(crate::events::current_agent(&log))
+            }
+        }
+    }
+
+    /// Sets agent `name` of `workspace` for a running session, read from
+    /// its file now.
+    async fn set_agent(&self, handle: &SessionHandle, workspace: &Path, name: &str) -> Reply {
+        let config = self.config(workspace)?;
+        let found = crate::agents::find_for(&config, workspace, &self.load.env);
+        self.apply_agent(handle, &config, &found, name, Vec::new(), false)
+            .await
+    }
+
+    /// Sets agent `name` of `found` for a running session: its model when
+    /// it names one, unless `keep_model` (a model the user gave wins), and
+    /// `notices` in the log after the change.
+    async fn apply_agent(
+        &self,
+        handle: &SessionHandle,
+        config: &Config,
+        found: &crate::agents::Found,
+        name: &str,
+        mut notices: Vec<String>,
+        keep_model: bool,
+    ) -> Reply {
+        let agent = found
+            .get(name)
+            .ok_or_else(|| ErrorReply::usage(found.unknown(name)))?;
+        let chosen = agent.chosen();
+        let model = match agent.model.as_ref().filter(|_| !keep_model) {
+            Some(model_ref) => {
+                let Some((provider_config, model_config)) = config.model(model_ref) else {
+                    return Err(ErrorReply::usage(format!("unknown model `{model_ref}`")));
+                };
+                let provider = (self.providers)(provider_config).map_err(|e| {
+                    ErrorReply::failed(format!("provider {}: {e}", provider_config.name))
+                })?;
+                Some((model_ref.to_string(), provider, model_config.clone()))
+            }
+            None => None,
+        };
+        let widening = chosen.widening();
+        if !widening.is_empty() {
+            notices.push(format!(
+                "agent {name} widens permissions: {}",
+                widening.join(", ")
+            ));
+        }
+        let home = self.load.env.home.as_deref();
+        let (applied, problems) = crate::agents::Applied::new(chosen.clone(), home);
+        notices.extend(problems);
+        handle
+            .set_agent(applied, model, notices)
+            .await
+            .map_err(ErrorReply::failed)?;
+        Ok(Payload::Agents(Box::new(AgentsInfo::new(
+            found,
+            Some(Some(&chosen)),
+            home,
+        ))))
     }
 
     /// Sets the active skills of a running session to `names`.
@@ -193,7 +281,7 @@ impl Shared {
         ));
         let place = ws.tilde(ws.root());
         let path = ws.root().to_path_buf();
-        let mut agent = Agent::new(Setup {
+        let mut agent = Runner::new(Setup {
             provider,
             model: model_config.clone(),
             model_name: model_ref.to_string(),
@@ -208,6 +296,11 @@ impl Shared {
             )
             .map(Arc::new),
             env: Env {
+                jobs: Arc::default(),
+                images: crate::tools::generate_image::ImageEnv::from_config(
+                    &config,
+                    &self.load.env,
+                ),
                 permissions: Arc::new(config.permissions.clone()),
                 session: Arc::new(SessionRules::default()),
                 workspace: Arc::new(ws),
@@ -394,7 +487,12 @@ impl Shared {
         let config = self.config(workspace.unwrap_or(&temp))?;
         let mut models = Vec::new();
         for provider in config.providers.values() {
-            for model in provider.models.values() {
+            // Image models are no session's model (RFC 0047).
+            for model in provider
+                .models
+                .values()
+                .filter(|m| m.kind == config::ModelKind::Chat)
+            {
                 models.push(model_info(&config, provider, model, &self.load.env));
             }
         }
@@ -435,9 +533,11 @@ impl Shared {
             };
             (entry.store.clone(), saved)
         };
+        let mut background = Vec::new();
         let (session, stats, clients, active) = match (found, saved) {
             (Found::Running(handle), _) => {
                 let report = handle.report().await.ok_or_else(session::gone)?;
+                background = report.background;
                 (report.info, report.stats, report.clients, report.skills)
             }
             (Found::Saved, Some(meta)) => {
@@ -508,6 +608,7 @@ impl Shared {
                 skills,
                 model,
                 limits,
+                background,
                 now: now_ms(),
                 server: self.server_status().await,
             }),
@@ -637,11 +738,28 @@ impl Conn {
                 name,
                 model,
                 skills,
-            } => self.new_session(workspace, name, model, skills).await,
+                agent,
+            } => {
+                self.new_session(workspace, name, model, skills, agent)
+                    .await
+            }
             Request::List => Ok(Payload::Sessions {
                 sessions: shared.list().await,
             }),
             Request::Kill { session } => self.kill(&session).await,
+            Request::StopCommand { session, id } => match shared.find(&session) {
+                Ok((_, Found::Running(handle))) => match handle.jobs().await {
+                    Some(jobs) if jobs.stop_one(&id).await => Ok(Payload::Done),
+                    Some(_) => Err(ErrorReply::usage(format!(
+                        "{session} has no running background command {id}"
+                    ))),
+                    None => Err(session::gone()),
+                },
+                Ok((_, Found::Saved)) => Err(ErrorReply::usage(format!(
+                    "{session} is not running; its background commands ended with it"
+                ))),
+                Err(e) => Err(e),
+            },
             Request::Rename { session, name } => self.rename(&session, name),
             Request::Detach { session } => shared.find(&session).map(|(id, found)| {
                 if let Found::Running(handle) = found {
@@ -674,6 +792,42 @@ impl Conn {
                     Some(info) => shared.set_skills(&handle, &info.path, names).await,
                     None => Err(session::gone()),
                 },
+                Err(e) => Err(e),
+            },
+            Request::Agents { workspace, session } => match shared.agents(&workspace) {
+                Ok(found) => {
+                    let current = match session {
+                        Some(name) => shared.current_agent(&name).await.map(Some),
+                        None => Ok(None),
+                    };
+                    let home = shared.load.env.home.as_deref();
+                    current.map(|current| {
+                        Payload::Agents(Box::new(AgentsInfo::new(
+                            &found,
+                            current.as_ref().map(Option::as_ref),
+                            home,
+                        )))
+                    })
+                }
+                Err(e) => Err(e),
+            },
+            Request::SetAgent { session, name } => match shared.running(&session, None).await {
+                Ok(handle) => match handle.info().await {
+                    Some(info) => shared.set_agent(&handle, &info.path, &name).await,
+                    None => Err(session::gone()),
+                },
+                Err(e) => Err(e),
+            },
+            Request::GenerateImage {
+                session,
+                path,
+                prompt,
+            } => match shared.running(&session, None).await {
+                Ok(handle) => handle
+                    .generate_image(path, prompt)
+                    .await
+                    .map(|()| Payload::Done)
+                    .map_err(ErrorReply::failed),
                 Err(e) => Err(e),
             },
             Request::Cancel { session } => match shared.find(&session) {
@@ -732,6 +886,7 @@ impl Conn {
         name: Option<String>,
         model: Option<String>,
         skills: Vec<String>,
+        agent: Option<String>,
     ) -> Reply {
         let shared = self.shared.clone();
         if !workspace.is_absolute() || !workspace.is_dir() {
@@ -740,6 +895,28 @@ impl Conn {
                 workspace.display()
             )));
         }
+        // The agent: named, or `agents.default` (RFC 0036). An unknown name
+        // is refused before the session exists; an unknown default is a
+        // notice, and `build` runs.
+        let config = shared.config(&workspace)?;
+        let found_agents = crate::agents::find_for(&config, &workspace, &shared.load.env);
+        let (agent_name, agent_notices) = match &agent {
+            Some(name) => match found_agents.get(name) {
+                Some(a) => (a.name.clone(), Vec::new()),
+                None => return Err(ErrorReply::usage(found_agents.unknown(name))),
+            },
+            None => {
+                let (a, warning) = found_agents.default_agent(&config.agents);
+                (
+                    a.map_or_else(|| config::DEFAULT_AGENT.to_owned(), |a| a.name.clone()),
+                    warning.into_iter().collect(),
+                )
+            }
+        };
+        // The built-in `build` changes nothing: no event for it.
+        let plain_build = found_agents.get(&agent_name).is_none_or(|a| {
+            a.source == crate::agents::Source::BuiltIn && a.name == config::DEFAULT_AGENT
+        });
         // Unknown skills are refused before the session exists.
         if !skills.is_empty() {
             let found = shared.skills(&workspace)?;
@@ -819,6 +996,20 @@ impl Conn {
             );
             handle
         };
+        if !plain_build || !agent_notices.is_empty() {
+            // A model in the request wins over the agent's.
+            let keep_model = model.is_some();
+            shared
+                .apply_agent(
+                    &handle,
+                    &config,
+                    &found_agents,
+                    &agent_name,
+                    agent_notices,
+                    keep_model,
+                )
+                .await?;
+        }
         if !skills.is_empty() {
             let path = handle.info().await.ok_or_else(session::gone)?.path;
             shared.set_skills(&handle, &path, skills).await?;
@@ -969,8 +1160,13 @@ impl Conn {
     fn import(&self, path: &Path, name: Option<String>) -> Reply {
         let shared = &self.shared;
         let mut bundle = store::read_bundle(path).map_err(ErrorReply::failed)?;
-        // Session rules are not imported (RFC 0035).
+        // Session rules are not imported (RFC 0035), nor active skills and
+        // queued messages (RFC 0048).
         let dropped_rules = bundle.take_rules();
+        let dropped_skills = bundle.take_skills();
+        let dropped_queued = bundle.take_queued();
+        // An imported agent may only make permissions stricter (RFC 0036).
+        let dropped_agent_rules = bundle.restrict_agents();
         if let Some(name) = &name {
             check_name(name)?;
         }
@@ -1005,6 +1201,9 @@ impl Conn {
         Ok(Payload::Imported {
             session: Box::new(info),
             dropped_rules,
+            dropped_skills,
+            dropped_queued,
+            dropped_agent_rules,
         })
     }
 }

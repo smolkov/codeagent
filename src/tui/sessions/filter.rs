@@ -76,7 +76,7 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::State;
+    use crate::events::State;
 
     const DAY: u64 = 86_400;
 
@@ -95,6 +95,8 @@ mod tests {
             question: None,
             usage: Default::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         }
     }
 

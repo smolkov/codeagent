@@ -136,19 +136,27 @@ When a spec file is added, renamed or removed, update this table and
 | [`architecture.md`](architecture.md) | draft | Roles (client, server, one-shot), components and layers, project tree, state ownership, protocol messages and events, data flow of a turn, concurrency, trust boundaries, errors. |
 | [`security.md`](security.md) | draft | Threat model: assets, attackers, entry points and their guards, accepted risks, the checklist for new features, findings of the reviews. |
 | [`command.md`](command.md) | draft | All command-line commands: syntax, options, output, exit codes. |
+| [`command-chat.md`](command-chat.md) | draft | `codeagent chat`: the conversation, questions, the list and the script form. |
 | [`tui.md`](tui.md) | draft | Full-screen interface: goals, layout, boxes, keys, performance; index of the TUI topic files below. |
 | [`tui-sessions.md`](tui-sessions.md) | draft | TUI: the session list (filter, delete) and switching sessions. |
 | [`tui-conversation.md`](tui-conversation.md) | draft | TUI: conversation entries, tool calls and groups, activity line, copy, images, details view, cancellation and exit. |
 | [`tui-questions.md`](tui-questions.md) | draft | TUI: permission prompts, the limit prompt, questions from the model. |
 | [`tui-input.md`](tui-input.md) | draft | TUI: the input editor, the command list, the commit dialog. |
 | [`tui-status.md`](tui-status.md) | draft | TUI: token counters, the status box and its global tab. |
-| [`tui-boxes.md`](tui-boxes.md) | draft | TUI: the model picker, the language server box, the skills box. |
+| [`tui-boxes.md`](tui-boxes.md) | draft | TUI: the model picker, the language server box, the skills box, the agent box. |
 | [`tui-settings.md`](tui-settings.md) | draft | TUI: the settings box, the theme list, appearance and syntax highlighting. |
 | [`sessions.md`](sessions.md) | draft | Server, several sessions, attach/detach, session commands. |
 | [`commit.md`](commit.md) | draft | Commit messages: `codeagent commit` (staged changes, the agent file's rules, prints to stdout) and the TUI `/commit`. |
 | [`config.md`](config.md) | draft | Config files, precedence, providers and models, tool permissions, TUI settings and themes, validation, reloading. |
+| [`agents.md`](agents.md) | draft | Agents: OpenCode's agent files, where they are found, the built-in `build` and `plan`, their permissions and trust. |
 | [`agent-loop.md`](agent-loop.md) | draft | One turn: requests, system prompt, streaming, tool calls in order, limits, cancellation, errors, events. |
-| [`tools.md`](tools.md) | draft | Each tool: arguments, results, errors, limits; paths, text files, result size, denied calls. |
+| [`tools.md`](tools.md) | draft | The tools and the rules for all of them: paths, text files, result size, permissions, questions, denied calls. |
+| [`tools-files.md`](tools-files.md) | draft | The file tools: reading, listing, searching, editing, writing, moving, deleting. |
+| [`tools-run.md`](tools-run.md) | draft | `run_command`. |
+| [`tools-lsp.md`](tools-lsp.md) | draft | `lsp`, and the errors after an edit. |
+| [`tools-web.md`](tools-web.md) | draft | `fetch_url`: limits, redirects, local addresses, HTML as text. |
+| [`tools-images.md`](tools-images.md) | draft | `generate_image` and `/image-gen`: image models, files, reference images, the question, the image back to the model. |
+| [`tools-model.md`](tools-model.md) | draft | `ask_user`, `todo`, `report`. |
 | [`skills.md`](skills.md) | draft | Skills: the `SKILL.md` format, where skills are found and which one wins, active skills in the prompt and as read-only directories, saving. |
 | [`providers.md`](providers.md) | draft | Agent–provider interface: shared request, message, event and error types; adapters per API type that encode and decode the provider's format; retries. |
 | `context.md` | planned | System prompt, project instructions, history size and truncation. |

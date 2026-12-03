@@ -3,6 +3,7 @@
 //! through a [`SessionHandle`]; it publishes events to every attached
 //! client.
 
+mod activity;
 pub mod global;
 mod outbox;
 mod questions;
@@ -16,16 +17,14 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{
-    Agent, Answer, Asker, CancelReason, EventSink, ModelHandle, Question, Reply, SessionEvent,
-    SessionRef, SkillsHandle, State, UserInput,
-};
 use crate::config::Model;
+use crate::events::{Answer, EventSink, Question, Reply, SessionEvent, SessionRef, State};
 use crate::protocol::{
     ClientInfo, ErrorReply, Outcome, Payload, ServerMessage, SessionInfo, Stats,
 };
 use crate::provider::Provider;
 use crate::skills::Active;
+use crate::turn::{AgentHandle, Asker, CancelReason, ModelHandle, Runner, SkillsHandle, UserInput};
 
 use questions::{Pending, Questions};
 
@@ -42,7 +41,7 @@ pub struct Spec {
     /// Where it is saved; `None` keeps it in memory only.
     pub store: Option<Store>,
     /// With its history and session rules, if resumed.
-    pub agent: Agent,
+    pub agent: Runner,
     /// The event log so far, if resumed.
     pub log: Vec<SessionEvent>,
     /// Counted from the log, with its times.
@@ -55,10 +54,21 @@ pub struct Report {
     pub stats: Stats,
     pub clients: Vec<ClientInfo>,
     pub skills: Vec<Active>,
+    /// Background commands (RFC 0046).
+    pub background: Vec<crate::tools::jobs::JobInfo>,
 }
 
 /// Commands to a session.
 enum Msg {
+    /// `/image-gen` (RFC 0047).
+    GenerateImage {
+        path: String,
+        prompt: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    Jobs {
+        reply: oneshot::Sender<Arc<crate::tools::jobs::Jobs>>,
+    },
     Attach {
         outbox: Outbox,
         answers: bool,
@@ -88,6 +98,18 @@ enum Msg {
     },
     Skills {
         reply: oneshot::Sender<Vec<Active>>,
+    },
+    /// Sets the agent (RFC 0036); with `model`, the agent's model too.
+    /// `notices` go into the log after the change.
+    SetAgent {
+        agent: Box<crate::agents::Applied>,
+        model: Option<(String, Arc<dyn Provider>, Model)>,
+        notices: Vec<String>,
+        reply: oneshot::Sender<()>,
+    },
+    /// The agent as the session keeps it; `None` is `build`.
+    Agent {
+        reply: oneshot::Sender<Option<crate::agents::Chosen>>,
     },
     Rename {
         name: String,
@@ -194,6 +216,31 @@ impl SessionHandle {
         rx.await.unwrap_or_else(|_| Err(GONE.to_owned()))
     }
 
+    /// Sets the agent; returns once it is in the log. `model` is the
+    /// agent's model, when it names one.
+    pub async fn set_agent(
+        &self,
+        agent: crate::agents::Applied,
+        model: Option<(String, Arc<dyn Provider>, Model)>,
+        notices: Vec<String>,
+    ) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::SetAgent {
+            agent: Box::new(agent),
+            model,
+            notices,
+            reply,
+        })?;
+        rx.await.map_err(|_| GONE.to_owned())
+    }
+
+    /// The agent as the session keeps it; `None` is `build`.
+    pub async fn agent(&self) -> Result<Option<crate::agents::Chosen>, String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::Agent { reply })?;
+        rx.await.map_err(|_| GONE.to_owned())
+    }
+
     /// The active skills.
     pub async fn skills(&self) -> Result<Vec<Active>, String> {
         let (reply, rx) = oneshot::channel();
@@ -221,6 +268,26 @@ impl SessionHandle {
     pub async fn info(&self) -> Option<SessionInfo> {
         let (reply, rx) = oneshot::channel();
         self.send(Msg::Info { reply }).ok()?;
+        rx.await.ok()
+    }
+
+    /// Makes an image for the user (`/image-gen`, RFC 0047); returns when
+    /// it is written, or why not. The session goes on meanwhile.
+    pub async fn generate_image(&self, path: String, prompt: String) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::GenerateImage {
+            path,
+            prompt,
+            reply,
+        })?;
+        rx.await.unwrap_or_else(|_| Err(GONE.to_owned()))
+    }
+
+    /// The session's background commands, to stop one for a client
+    /// without holding the session up while it ends.
+    pub async fn jobs(&self) -> Option<Arc<crate::tools::jobs::Jobs>> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Msg::Jobs { reply }).ok()?;
         rx.await.ok()
     }
 
@@ -298,7 +365,7 @@ impl Asker for SessionAsker {
 }
 
 struct Turn {
-    join: JoinHandle<Agent>,
+    join: JoinHandle<Runner>,
     cancel: CancellationToken,
 }
 
@@ -311,7 +378,7 @@ enum Wake {
     Msg(Option<Msg>),
     Ask(Option<AskMsg>),
     Event(SessionEvent),
-    TurnDone(Box<Result<Agent, JoinError>>),
+    TurnDone(Box<Result<Runner, JoinError>>),
 }
 
 enum Flow {
@@ -327,13 +394,18 @@ struct Actor {
     save_failed: bool,
     model_handle: ModelHandle,
     skills_handle: SkillsHandle,
+    agent_handle: AgentHandle,
+    /// The agent as set; `None` is `build`.
+    chosen: Option<crate::agents::Chosen>,
     /// Active skills, in the order turned on.
     skills: Vec<Active>,
     cancel_reason: CancelReason,
     /// `None` while a turn has it.
-    agent: Option<Agent>,
+    agent: Option<Runner>,
     turn: Option<Turn>,
     state: State,
+    /// What the turn does now; `None` outside a turn.
+    activity: Option<String>,
     queue: VecDeque<UserInput>,
     log: Vec<SessionEvent>,
     stats: Stats,
@@ -346,6 +418,11 @@ struct Actor {
     asker: Arc<SessionAsker>,
     /// Hides secrets in queued messages before they are saved (RFC 0030).
     secrets: Option<Arc<crate::secrets::Redactor>>,
+    /// The background commands; they end with the session (RFC 0046).
+    jobs: Arc<crate::tools::jobs::Jobs>,
+    /// What `/image-gen` checks and writes with: the session's workspace
+    /// and rules as it started (RFC 0047).
+    tools_env: crate::tools::Env,
 }
 
 impl Actor {
@@ -363,19 +440,40 @@ impl Actor {
         }
         // A turn a stopped server left open gets results for its calls.
         agent.repair();
+        let jobs = agent.env().jobs.clone();
+        let tools_env = agent.env().clone();
+        jobs.continue_after(crate::tools::jobs::last_started(&spec.log));
         // The skills of the log, with the text saved there.
-        let skills = crate::agent::active_skills(&spec.log);
+        let skills = crate::events::active_skills(&spec.log);
         let skills_handle = agent.skills();
         if !skills.is_empty() {
             skills_handle.set(skills.clone());
         }
+        // The agent of the log, with the text and rules saved there.
+        let agent_handle = agent.agent();
+        let chosen = crate::events::current_agent(&spec.log);
+        if let Some(chosen) = &chosen {
+            let home = agent
+                .env()
+                .workspace
+                .home()
+                .map(std::path::Path::to_path_buf);
+            let (applied, problems) = crate::agents::Applied::new(chosen.clone(), home.as_deref());
+            for problem in problems {
+                tracing::warn!("{problem}");
+            }
+            agent_handle.set(Some(applied));
+        }
         let queue = spec.meta.queued.iter().cloned().collect();
         // The log is the truth: this covers a session of an older `codeagent`, and a
         // crash between writing an event and writing the meta.
-        let meta = Meta {
+        let mut meta = Meta {
             usage: spec.stats.tokens,
             ..spec.meta
         };
+        if let Some(chosen) = &chosen {
+            meta.agent.clone_from(&chosen.name);
+        }
         Actor {
             id: spec.id,
             meta,
@@ -383,12 +481,15 @@ impl Actor {
             save_failed: false,
             model_handle: agent.model(),
             skills_handle,
+            agent_handle,
+            chosen,
             skills,
             cancel_reason: agent.cancel_reason(),
             secrets: agent.secrets(),
             agent: Some(agent),
             turn: None,
             state: State::Idle,
+            activity: None,
             queue,
             log: spec.log,
             stats: spec.stats,
@@ -399,6 +500,8 @@ impl Actor {
             events,
             sink,
             asker: Arc::new(SessionAsker { tx: ask_tx }),
+            jobs,
+            tools_env,
         }
     }
 
@@ -464,14 +567,38 @@ impl Actor {
                 model,
                 provider,
                 config,
+            } => self.set_model(model, provider, config),
+            Msg::SetAgent {
+                agent,
+                model,
+                notices,
+                reply,
             } => {
-                // The same name may come with a reloaded configuration.
-                self.model_handle.set(provider, config, model.clone());
-                if model != self.meta.model {
-                    let from = std::mem::replace(&mut self.meta.model, model.clone());
-                    self.save_meta();
-                    self.publish(SessionEvent::ModelChanged { from, model });
+                let from = self.agent_name();
+                let chosen = agent.chosen.clone();
+                self.agent_handle.set(Some(*agent));
+                self.meta.agent.clone_from(&chosen.name);
+                self.save_meta();
+                self.publish(SessionEvent::AgentChanged {
+                    from,
+                    agent: Box::new(chosen.clone()),
+                });
+                for text in notices {
+                    self.publish(SessionEvent::Notice { text });
                 }
+                if let Some((name, provider, config)) = model {
+                    if name != self.meta.model {
+                        self.publish(SessionEvent::Notice {
+                            text: format!("agent {}: model {name}", chosen.name),
+                        });
+                    }
+                    self.set_model(name, provider, config);
+                }
+                self.chosen = Some(chosen);
+                let _ = reply.send(());
+            }
+            Msg::Agent { reply } => {
+                let _ = reply.send(self.chosen.clone());
             }
             Msg::SetSkills {
                 names,
@@ -523,6 +650,36 @@ impl Actor {
             Msg::Info { reply } => {
                 let _ = reply.send(self.info());
             }
+            Msg::Jobs { reply } => {
+                let _ = reply.send(self.jobs.clone());
+            }
+            Msg::GenerateImage {
+                path,
+                prompt,
+                reply,
+            } => {
+                let env = self.tools_env.clone();
+                let sink = self.sink.clone();
+                tokio::spawn(async move {
+                    let output = crate::tools::generate_image::for_user(&env, &path, &prompt).await;
+                    if let Some(made) = &output.made {
+                        sink.emit(SessionEvent::ImagesMade {
+                            model: made.model.clone(),
+                            images: made.images,
+                            input_tokens: made.input_tokens,
+                            output_tokens: made.output_tokens,
+                        });
+                    }
+                    // Not for the model: a notice in the log only.
+                    let result = if output.is_error {
+                        Err(output.full)
+                    } else {
+                        sink.notice(output.full);
+                        Ok(())
+                    };
+                    let _ = reply.send(result);
+                });
+            }
             Msg::Report { reply } => {
                 let mut clients: Vec<ClientInfo> = self
                     .clients
@@ -538,6 +695,7 @@ impl Actor {
                     stats: self.stats.clone(),
                     clients,
                     skills: self.skills.clone(),
+                    background: self.jobs.infos(),
                 });
             }
             Msg::Kill {
@@ -557,13 +715,40 @@ impl Actor {
         Flow::Go
     }
 
+    /// Sets the model; a change goes into the log.
+    fn set_model(&mut self, model: String, provider: Arc<dyn Provider>, config: Model) {
+        // The same name may come with a reloaded configuration.
+        self.model_handle.set(provider, config, model.clone());
+        if model != self.meta.model {
+            let from = std::mem::replace(&mut self.meta.model, model.clone());
+            self.save_meta();
+            self.publish(SessionEvent::ModelChanged { from, model });
+        }
+    }
+
+    /// The agent's name; `build` when none was set.
+    fn agent_name(&self) -> String {
+        match &self.chosen {
+            Some(chosen) => chosen.name.clone(),
+            None => crate::config::DEFAULT_AGENT.to_owned(),
+        }
+    }
+
     fn info(&self) -> SessionInfo {
-        self.meta.info(
+        let mut info = self.meta.info(
             self.id,
             self.state,
             self.queue.len(),
             self.questions.current().cloned(),
-        )
+        );
+        info.running = self
+            .activity
+            .clone()
+            .map(|activity| crate::protocol::RunningInfo {
+                turn_started: self.stats.turn.and_then(|t| t.started),
+                activity,
+            });
+        info
     }
 
     fn attach(&mut self, outbox: Outbox, answers: bool, request: u64) {
@@ -585,6 +770,7 @@ impl Actor {
 
     /// Adds an event to the log and sends it to every attached client.
     fn publish(&mut self, mut event: SessionEvent) {
+        self.activity = activity::next(self.activity.as_deref(), &event);
         match &mut event {
             SessionEvent::State { state } => self.state = *state,
             SessionEvent::Question(question) => {
@@ -608,7 +794,7 @@ impl Actor {
         }
         // First the event, then the meta: after a crash between the two, the
         // log has the count and the next resume sums it.
-        let at = crate::agent::now_ms();
+        let at = crate::clock::now_ms();
         self.stats.count(&event, Some(at));
         self.save_event(&event, at);
         if matches!(event, SessionEvent::Usage { .. }) {
@@ -638,7 +824,7 @@ impl Actor {
     /// Writes `session.json` with the current name, model, turns, queue and
     /// token totals, after a change: `updated` becomes now.
     fn save_meta(&mut self) {
-        self.meta.updated = crate::agent::now_secs();
+        self.meta.updated = crate::clock::now_secs();
         self.write_meta();
     }
 
@@ -734,7 +920,7 @@ impl Actor {
         true
     }
 
-    fn turn_done(&mut self, done: Result<Agent, JoinError>) -> Flow {
+    fn turn_done(&mut self, done: Result<Runner, JoinError>) -> Flow {
         self.drain_events();
         match done {
             Ok(agent) => {
@@ -772,6 +958,8 @@ impl Actor {
                 tracing::error!(session = %self.meta.name, "turn task failed: {e}");
             }
         }
+        // Background commands end with the session, also on a server stop.
+        self.jobs.stop_all().await;
         if keep {
             self.write_meta();
         }
@@ -800,7 +988,7 @@ fn for_client(event: &SessionEvent, answers: bool) -> SessionEvent {
     }
 }
 
-async fn join(turn: &mut Option<Turn>) -> Result<Agent, JoinError> {
+async fn join(turn: &mut Option<Turn>) -> Result<Runner, JoinError> {
     match turn {
         Some(turn) => (&mut turn.join).await,
         None => std::future::pending().await,

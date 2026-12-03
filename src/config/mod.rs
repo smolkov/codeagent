@@ -94,6 +94,26 @@ pub struct Model {
     /// Whether the model reads images (RFC 0034). Default: `false` for
     /// `openai-compatible`, where many local models read only text.
     pub images: bool,
+    /// A chat model, or one that makes images (RFC 0047).
+    pub kind: ModelKind,
+}
+
+/// What a model is for (RFC 0047).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ModelKind {
+    #[default]
+    Chat,
+    /// Makes images for `generate_image`; never a chat model.
+    Image,
+}
+
+impl ModelKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            ModelKind::Chat => "chat",
+            ModelKind::Image => "image",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -378,11 +398,16 @@ pub struct Config {
     pub lsp: Lsp,
     /// `[skills]`: where skills are found (RFC 0023).
     pub skills: Skills,
+    /// `[agents]`: where agents are found, and the default (RFC 0036).
+    pub agents: Agents,
     /// `[run_command] keep_env`: provider key variables commands keep
     /// (RFC 0035).
     pub keep_env: Vec<String>,
     /// `[sandbox]` (RFC 0035).
     pub sandbox: Sandbox,
+    /// `[tools] image_model`: the model of `generate_image`; without one
+    /// the tool is not offered (RFC 0047).
+    pub image_model: Option<ModelRef>,
     /// Warnings that do not stop loading, one line each: an `api_key` in a
     /// file others can read (RFC 0035).
     pub warnings: Vec<String>,
@@ -418,6 +443,30 @@ fn is_env_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// `[agents]` of the user file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agents {
+    /// `dirs`: absolute, `~` expanded; searched first, in this order.
+    pub dirs: Vec<PathBuf>,
+    /// `default_dirs`: also search OpenCode's directories.
+    pub default_dirs: bool,
+    /// `default`: the agent of a new session.
+    pub default: String,
+}
+
+/// The agent of a new session when `agents.default` is not set.
+pub const DEFAULT_AGENT: &str = "build";
+
+impl Default for Agents {
+    fn default() -> Agents {
+        Agents {
+            dirs: Vec::new(),
+            default_dirs: true,
+            default: DEFAULT_AGENT.to_owned(),
+        }
+    }
+}
+
 /// `[skills]` of the user file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skills {
@@ -445,6 +494,7 @@ pub struct ThemeWarning {
 
 impl Config {
     /// Resolves `provider/model`, or `model` when only one provider has it.
+    /// Only chat models: an image model is never a session's model.
     pub fn resolve_model(&self, text: &str) -> Result<ModelRef, String> {
         let declared: Vec<(&str, &str)> = self
             .providers
@@ -452,8 +502,9 @@ impl Config {
             .flat_map(|(p, provider)| {
                 provider
                     .models
-                    .keys()
-                    .map(move |m| (p.as_str(), m.as_str()))
+                    .iter()
+                    .filter(|(_, m)| m.kind == ModelKind::Chat)
+                    .map(move |(m, _)| (p.as_str(), m.as_str()))
             })
             .collect();
         resolve(&declared, text)
@@ -462,6 +513,11 @@ impl Config {
     pub fn model(&self, model: &ModelRef) -> Option<(&Provider, &Model)> {
         let provider = self.providers.get(&model.provider)?;
         Some((provider, provider.models.get(&model.model)?))
+    }
+
+    /// The image model of `generate_image`, if one is configured.
+    pub fn image(&self) -> Option<(&Provider, &Model)> {
+        self.model(self.image_model.as_ref()?)
     }
 }
 
@@ -639,7 +695,8 @@ pub fn load_with_user_text(
     options: &LoadOptions,
 ) -> Result<Config, Error> {
     let project_path = options.workspace.join(".codeagent").join("config.toml");
-    let project_text = match fs::read_to_string(&project_path) {
+    // A repository's file: a regular file of bounded size (RFC 0048).
+    let project_text = match crate::files::read_regular_text(&project_path, MAX_PROJECT_FILE) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(read_error(&project_path, &e)),
@@ -678,6 +735,9 @@ fn readable_key_warning(config: &Config, path: &Path) -> Option<String> {
     })
 }
 
+/// The largest project file read: far more than any real one.
+const MAX_PROJECT_FILE: usize = 1024 * 1024;
+
 fn read_error(path: &Path, e: &io::Error) -> Error {
     Error::Config(ConfigErrors(vec![ConfigError {
         origin: Origin::File {
@@ -713,18 +773,28 @@ fn build(
 
     // Every model named in the user file, valid or not, so that one bad
     // model does not also make every reference to it an error.
-    let declared_owned: Vec<(String, String)> = user_file
-        .providers
-        .iter()
-        .flat_map(|(p, provider)| {
-            provider
-                .get_ref()
-                .models
-                .keys()
-                .map(move |m| (p.clone(), m.clone()))
-        })
-        .collect();
+    // Chat models and image models are named apart (RFC 0047).
+    let named = |image: bool| -> Vec<(String, String)> {
+        user_file
+            .providers
+            .iter()
+            .flat_map(|(p, provider)| {
+                provider
+                    .get_ref()
+                    .models
+                    .iter()
+                    .filter(move |(_, m)| m.get_ref().is_image() == image)
+                    .map(move |(m, _)| (p.clone(), m.clone()))
+            })
+            .collect()
+    };
+    let declared_owned = named(false);
+    let images_owned = named(true);
     let declared: Vec<(&str, &str)> = declared_owned
+        .iter()
+        .map(|(p, m)| (p.as_str(), m.as_str()))
+        .collect();
+    let declared_images: Vec<(&str, &str)> = images_owned
         .iter()
         .map(|(p, m)| (p.as_str(), m.as_str()))
         .collect();
@@ -806,6 +876,30 @@ fn build(
         }
     }
 
+    let mut agents = Agents::default();
+    if let Some(file) = user_file.agents {
+        agents.default_dirs = file.default_dirs.unwrap_or(true);
+        for dir in file.dirs.iter().flatten() {
+            match permissions::expand_dir(dir.get_ref(), env.home.as_deref()) {
+                Ok(path) => agents.dirs.push(path),
+                Err(message) => {
+                    errors.push(user.error(Some(dir.span()), Some("agents.dirs".into()), message))
+                }
+            }
+        }
+        if let Some(name) = file.default {
+            if crate::agents::valid_name(name.get_ref()) {
+                agents.default = name.get_ref().clone();
+            } else {
+                errors.push(user.error(
+                    Some(name.span()),
+                    Some("agents.default".into()),
+                    format!("`{}` is not an agent name", name.get_ref()),
+                ));
+            }
+        }
+    }
+
     let mut limits = Limits::default();
     if let Some(file) = &user_file.limits {
         limits.apply(user, file, false, &mut errors);
@@ -872,6 +966,29 @@ fn build(
         default_given = true;
         default_model = resolve_at(user, value, "default_model", &mut errors);
     }
+    let mut image_model = None;
+    if let Some(value) = user_file
+        .tools
+        .as_ref()
+        .and_then(|t| t.image_model.as_ref())
+    {
+        match resolve(&declared_images, value.get_ref()) {
+            Ok(model) => image_model = Some(model),
+            Err(_) if resolve(&declared, value.get_ref()).is_ok() => errors.push(user.error(
+                Some(value.span()),
+                Some("tools.image_model".into()),
+                format!(
+                    "`{}` is a chat model; set kind = \"image\" on an image model",
+                    value.get_ref()
+                ),
+            )),
+            Err(message) => errors.push(user.error(
+                Some(value.span()),
+                Some("tools.image_model".into()),
+                message.replace("unknown model", "unknown image model"),
+            )),
+        }
+    }
     let mut commit = Commit::default();
     if let Some(file) = user_file.commit {
         if let Some(value) = &file.model {
@@ -886,10 +1003,12 @@ fn build(
             ("tui", &file.tui),
             ("themes", &file.themes),
             ("skills", &file.skills),
+            ("agents", &file.agents),
             ("history", &file.history),
             ("session", &file.session),
             ("run_command", &file.run_command),
             ("sandbox", &file.sandbox),
+            ("tools", &file.tools),
         ] {
             if let Some(value) = value {
                 errors.push(ctx.error(
@@ -969,8 +1088,10 @@ fn build(
             theme_warnings,
             lsp,
             skills,
+            agents,
             keep_env,
             sandbox,
+            image_model,
             warnings: Vec::new(),
         }),
         _ => Err(ConfigErrors(errors)),
@@ -1188,6 +1309,25 @@ fn build_model(
             String::new()
         }
     };
+    let kind = match file.kind.as_ref().map(|k| (k, k.get_ref().as_str())) {
+        None | Some((_, "chat")) => ModelKind::Chat,
+        Some((_, "image")) => ModelKind::Image,
+        Some((k, other)) => {
+            errors.push(ctx.error(
+                Some(k.span()),
+                Some(format!("{key}.kind")),
+                format!("unknown kind `{other}`; use chat or image"),
+            ));
+            ModelKind::Chat
+        }
+    };
+    if kind == ModelKind::Image && api == Some(Api::Anthropic) {
+        errors.push(ctx.error(
+            Some(span.clone()),
+            Some(format!("{key}.kind")),
+            "the anthropic API makes no images; use an openai-compatible or gemini provider",
+        ));
+    }
     let context_window = match &file.context_window {
         Some(_) => int_key(
             ctx,
@@ -1197,6 +1337,8 @@ fn build_model(
             0,
             errors,
         ),
+        // An image model has no context (RFC 0047).
+        None if kind == ModelKind::Image => 0,
         None => {
             errors.push(ctx.error(Some(span), Some(key.clone()), "missing context_window"));
             0
@@ -1231,7 +1373,9 @@ fn build_model(
         context_window: u64::try_from(context_window).unwrap_or(0),
         max_output_tokens: max_output_tokens.and_then(|n| u64::try_from(n).ok()),
         temperature: file.temperature.map(Spanned::into_inner),
-        images: file.images.unwrap_or(api != Some(Api::OpenAiCompatible)),
+        images: kind == ModelKind::Chat
+            && file.images.unwrap_or(api != Some(Api::OpenAiCompatible)),
+        kind,
     })
 }
 

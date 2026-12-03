@@ -13,10 +13,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::common::{Input, task_text};
 use super::{Context, Execute};
-use crate::agent::{Agent, Asker, EndReason, EventSink, PolicyAsker, Setup, system_prompt, today};
+use crate::clock::today;
 use crate::complete;
 use crate::config;
 use crate::error::{Error, Result};
+use crate::events::{EndReason, EventSink};
 use crate::lsp::pool::Pool;
 use crate::output::write_stdout;
 use crate::permissions::{SessionRules, Workspace};
@@ -27,6 +28,7 @@ use crate::sync::lock;
 use crate::text::{LineAsker, Renderer, unicode};
 use crate::tools::Env;
 use crate::tools::lsp::LspEnv;
+use crate::turn::{Asker, PolicyAsker, Runner, Setup, system_prompt};
 
 #[derive(Debug, Args)]
 pub struct Run {
@@ -46,6 +48,10 @@ pub struct Run {
     /// them.
     #[arg(long = "skill", value_name = "NAME")]
     pub skills: Vec<String>,
+    /// The agent for the task. Default: `agents.default`.
+    /// `codeagent agents` lists them.
+    #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(complete::agents))]
+    pub agent: Option<String>,
     /// Print a report instead of the last answer: Markdown, or with
     /// `--report=json` one JSON object.
     #[arg(
@@ -117,9 +123,12 @@ impl Execute for Run {
         });
         let asker = asker(answering, prepared.place, prepared.unicode);
         let scratch = prepared.setup.env.workspace.scratch().cloned();
-        let agent = Agent::new(prepared.setup);
+        let agent = Runner::new(prepared.setup);
         if !prepared.skills.is_empty() {
             agent.skills().set(prepared.skills);
+        }
+        if let Some(applied) = prepared.agent {
+            agent.agent().set(Some(applied));
         }
         let result = one_shot(agent, task.text, asker, prepared.unicode, report);
         if let Some(scratch) = scratch {
@@ -179,6 +188,9 @@ struct Prepared {
     root: PathBuf,
     /// The skills of `--skill`, in the order given.
     skills: Vec<crate::skills::Active>,
+    /// The agent of `--agent` or `agents.default`; `None` for the plain
+    /// `build`.
+    agent: Option<crate::agents::Applied>,
     /// The workspace as shown: `~/ws/codeagent`.
     place: String,
     unicode: bool,
@@ -195,20 +207,31 @@ impl Run {
         for warning in &config.warnings {
             crate::output::note(warning);
         }
-        let model_ref = match &self.model {
-            Some(text) => config.resolve_model(text).map_err(Error::Usage)?,
-            None => config.default_model.clone(),
+        let root = workspace
+            .canonicalize()
+            .unwrap_or_else(|_| workspace.clone());
+        let chosen = self.agent(&config, &root, &options.env)?;
+        // `--model` wins over the agent's model.
+        let model_ref = match (&self.model, chosen.as_ref().and_then(|c| c.model.as_ref())) {
+            (Some(text), _) => config.resolve_model(text).map_err(Error::Usage)?,
+            (None, Some(text)) => config.resolve_model(text).map_err(Error::Usage)?,
+            (None, None) => config.default_model.clone(),
         };
         let Some((provider_config, model)) = config.model(&model_ref) else {
             return Err(Error::Usage(format!("unknown model `{model_ref}`")));
         };
         let provider = provider::from_config(provider_config, &ctx.startup)
             .map_err(|e| Error::Failed(format!("provider {}: {e}", provider_config.name)))?;
+        let applied = chosen.map(|chosen| {
+            let (applied, problems) =
+                crate::agents::Applied::new(chosen, options.env.home.as_deref());
+            for problem in problems {
+                crate::output::note(&crate::text::safe::terminal(&problem));
+            }
+            applied
+        });
         let mut skills = Vec::new();
         if !self.skills.is_empty() {
-            let root = workspace
-                .canonicalize()
-                .unwrap_or_else(|_| workspace.clone());
             let found = crate::skills::find_for(&config, &root, &options.env);
             for name in &self.skills {
                 let skill = found
@@ -254,6 +277,11 @@ impl Run {
                 )
                 .map(Arc::new),
                 env: Env {
+                    jobs: Arc::default(),
+                    images: crate::tools::generate_image::ImageEnv::from_config(
+                        &config,
+                        &ctx.startup,
+                    ),
                     permissions: Arc::new(config.permissions.clone()),
                     session: Arc::new(SessionRules::default()),
                     workspace: Arc::new(workspace),
@@ -271,7 +299,55 @@ impl Run {
             place,
             unicode,
             skills,
+            agent: applied,
         })
+    }
+
+    /// The agent of the run: `--agent`, which must exist, or
+    /// `agents.default`, with a notice when that cannot be set. `None` for
+    /// the plain built-in `build`, which changes nothing. A widening agent
+    /// says so on standard error.
+    fn agent(
+        &self,
+        config: &config::Config,
+        root: &std::path::Path,
+        env: &config::Environment,
+    ) -> Result<Option<crate::agents::Chosen>> {
+        let found = crate::agents::find_for(config, root, env);
+        let agent = match &self.agent {
+            Some(name) => found
+                .get(name)
+                .ok_or_else(|| Error::Usage(found.unknown(name)))?,
+            None => {
+                let (agent, warning) = found.default_agent(&config.agents);
+                if let Some(warning) = warning {
+                    crate::output::note(&crate::text::safe::terminal(&warning));
+                }
+                match agent {
+                    Some(agent) => agent,
+                    None => return Ok(None),
+                }
+            }
+        };
+        if agent.source == crate::agents::Source::BuiltIn && agent.name == config::DEFAULT_AGENT {
+            return Ok(None);
+        }
+        for warning in &agent.warnings {
+            crate::output::note(&format!(
+                "warning: {}",
+                crate::text::safe::terminal(warning)
+            ));
+        }
+        let chosen = agent.chosen();
+        let widening = chosen.widening();
+        if !widening.is_empty() {
+            crate::output::note(&crate::text::safe::terminal(&format!(
+                "agent {} widens permissions: {}",
+                chosen.name,
+                widening.join(", ")
+            )));
+        }
+        Ok(Some(chosen))
     }
 }
 
@@ -291,7 +367,7 @@ fn asker(answering: Answering, place: String, unicode: bool) -> Box<dyn Asker> {
 
 /// Runs the one turn here, not in a server, on a runtime of its own.
 fn one_shot(
-    agent: Agent,
+    agent: Runner,
     task: String,
     asker: Box<dyn Asker>,
     unicode: bool,
@@ -318,7 +394,7 @@ pub fn answering(yes: bool, no_ask: bool, terminal: bool) -> Answering {
 /// Runs the turn: events to standard error, the answer or the report to
 /// standard output.
 async fn turn(
-    mut agent: Agent,
+    mut agent: Runner,
     task: String,
     asker: Box<dyn Asker>,
     unicode: bool,
@@ -373,6 +449,8 @@ async fn turn(
     if let Some(lsp) = &agent.env().lsp {
         lsp.pool.stop_all().await;
     }
+    // So do its background commands (RFC 0046).
+    agent.env().jobs.stop_all().await;
 
     match stopped.load(Ordering::SeqCst) {
         SIGINT => return Err(Error::Exit(INTERRUPTED)),

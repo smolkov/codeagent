@@ -93,9 +93,14 @@ pub fn draw(app: &App, frame: &mut Frame<'_>, size: Rect) {
         (None, true, Some(search)) => Line::styled(format!("not found: {search}"), styles.warning),
         _ => {
             let side = if details.wrap { "" } else { "Left Right " };
+            let open = if details.open.is_some() {
+                format!("o open {rule} ")
+            } else {
+                String::new()
+            };
             Line::styled(
                 format!(
-                    "Up Down {side}scroll {rule} / search {rule} n next {rule} y copy {rule} w wrap {rule} Esc close"
+                    "Up Down {side}scroll {rule} / search {rule} n next {rule} y copy {rule} {open}w wrap {rule} Esc close"
                 ),
                 styles.dim,
             )

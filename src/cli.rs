@@ -9,6 +9,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueHint};
 use clap_complete::ArgValueCompleter;
 
 use crate::command::Execute;
+use crate::command::agents::Agents;
 use crate::command::attach::Attach;
 use crate::command::chat::Chat;
 use crate::command::commit::Commit;
@@ -126,6 +127,8 @@ pub enum Command {
     Models(Models),
     /// List the skills found for the current directory.
     Skills(Skills),
+    /// List the agents found for the current directory.
+    Agents(Agents),
     /// Print a commit message for the changes in a directory.
     Commit(Commit),
     /// Run, stop or check the background server.
@@ -149,6 +152,7 @@ impl Command {
             Command::Import(c) => c,
             Command::Models(c) => c,
             Command::Skills(c) => c,
+            Command::Agents(c) => c,
             Command::Commit(c) => c,
             Command::Server(c) => c,
             Command::Completion(c) => c,
@@ -216,6 +220,7 @@ impl Cli {
                 no_ask: self.top.no_ask,
                 dir: self.top.dir,
                 skills: Vec::new(),
+                agent: None,
                 report: None,
                 keep_tmp: false,
                 task: self.top.task,

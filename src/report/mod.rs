@@ -8,9 +8,10 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::agent::{CallState, EndReason, SessionEvent};
+use crate::events::{CallState, EndReason, SessionEvent};
 use crate::text::{cut, main_argument, marker, short_result, tokens};
 use crate::tools::report::{self, Finding, Reported, Status};
+use crate::tools::todo::{Task, TaskState};
 
 /// The shape of the JSON; see "Formats" in the spec.
 pub const VERSION: u32 = 1;
@@ -56,12 +57,30 @@ impl Outcome {
 pub enum ChangeKind {
     Edited,
     Written,
+    /// `move_file`; the change has `from` (RFC 0046).
+    Moved,
+    /// `delete_file`.
+    Deleted,
+}
+
+impl ChangeKind {
+    fn text(self) -> &'static str {
+        match self {
+            ChangeKind::Edited => "edited",
+            ChangeKind::Written => "written",
+            ChangeKind::Moved => "moved",
+            ChangeKind::Deleted => "deleted",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
     pub path: String,
     pub kind: ChangeKind,
+    /// The old path of a move.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,6 +126,8 @@ pub struct Report {
     pub summary: String,
     pub findings: Vec<Finding>,
     pub follow_ups: Vec<String>,
+    /// The model's last task list (RFC 0046).
+    pub tasks: Vec<Task>,
     pub changes: Vec<Change>,
     /// Files edited or written in the scratch directory (RFC 0029).
     pub scratch: Vec<Change>,
@@ -141,6 +162,8 @@ pub struct Collector {
     /// The last error event: the summary of a failed run.
     error: Option<String>,
     secrets_hidden: usize,
+    /// The last task list.
+    tasks: Vec<Task>,
 }
 
 impl Collector {
@@ -185,6 +208,7 @@ impl Collector {
                 self.usage.requests += end.requests;
             }
             SessionEvent::Error { message } => self.error = Some(message.clone()),
+            SessionEvent::TodoChanged { items } => self.tasks.clone_from(items),
             _ => {}
         }
     }
@@ -248,9 +272,34 @@ impl Collector {
                         Some(dir) if Path::new(&path).starts_with(dir) => &mut scratch,
                         _ => &mut changes,
                     };
-                    if !list.iter().any(|c| c.path == path) {
-                        list.push(Change { path, kind });
+                    if !list.iter().any(|c| {
+                        c.path == path && matches!(c.kind, ChangeKind::Edited | ChangeKind::Written)
+                    }) {
+                        list.push(Change {
+                            path,
+                            kind,
+                            from: None,
+                        });
                     }
+                }
+                "move_file" | "delete_file" if done => {
+                    let arg = |key: &str| {
+                        seen.arguments
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .map(|p| relative(run.workspace, p))
+                    };
+                    let (path, from, kind) = if seen.call.tool == "move_file" {
+                        (arg("to"), arg("from"), ChangeKind::Moved)
+                    } else {
+                        (arg("path"), None, ChangeKind::Deleted)
+                    };
+                    let Some(path) = path else { continue };
+                    let list = match run.scratch {
+                        Some(dir) if Path::new(&path).starts_with(dir) => &mut scratch,
+                        _ => &mut changes,
+                    };
+                    list.push(Change { path, kind, from });
                 }
                 "read_file" if done => {
                     if let Some(path) = path(seen)
@@ -279,6 +328,7 @@ impl Collector {
             summary,
             findings,
             follow_ups,
+            tasks: self.tasks.clone(),
             changes,
             scratch,
             commands,
@@ -383,21 +433,34 @@ pub fn render_text(report: &Report, place: &str, unicode: bool) -> String {
     if !report.changes.is_empty() {
         out.push_str("\n## Changes\n\n");
         for c in &report.changes {
-            let kind = match c.kind {
-                ChangeKind::Edited => "edited",
-                ChangeKind::Written => "written",
-            };
-            out.push_str(&format!("- {kind} `{}`\n", c.path));
+            match &c.from {
+                Some(from) => {
+                    out.push_str(&format!("- {} `{from}` → `{}`\n", c.kind.text(), c.path))
+                }
+                None => out.push_str(&format!("- {} `{}`\n", c.kind.text(), c.path)),
+            }
         }
     }
     if !report.scratch.is_empty() {
         out.push_str("\n## Scratch files\n\n");
         for c in &report.scratch {
-            let kind = match c.kind {
-                ChangeKind::Edited => "edited",
-                ChangeKind::Written => "written",
+            match &c.from {
+                Some(from) => {
+                    out.push_str(&format!("- {} `{from}` → `{}`\n", c.kind.text(), c.path))
+                }
+                None => out.push_str(&format!("- {} `{}`\n", c.kind.text(), c.path)),
+            }
+        }
+    }
+    if !report.tasks.is_empty() {
+        out.push_str("\n## Tasks\n\n");
+        for task in &report.tasks {
+            let line = match task.state {
+                TaskState::Done => format!("- [x] {}\n", task.text),
+                TaskState::Active => format!("- [ ] {} (active)\n", task.text),
+                TaskState::Pending => format!("- [ ] {}\n", task.text),
             };
-            out.push_str(&format!("- {kind} `{}`\n", c.path));
+            out.push_str(&line);
         }
     }
     if !report.follow_ups.is_empty() {

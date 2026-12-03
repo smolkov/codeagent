@@ -2,6 +2,7 @@
 //! notices, questions and answers read as lines. Used by `codeagent run` and
 //! `codeagent chat`.
 
+pub mod agents;
 pub mod ansi;
 mod asker;
 mod conversation;
@@ -23,8 +24,8 @@ pub use events::Renderer;
 pub(crate) use events::{main_argument, short_result};
 pub use question::{Style, full_content, has_more, render_question, render_question_styled};
 
-use crate::agent::CallState;
 use crate::config::Symbols;
+use crate::events::CallState;
 use crate::protocol::TokenTotals;
 
 /// What the terminal can show.

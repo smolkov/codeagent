@@ -4,9 +4,10 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::{Context, Execute};
-use crate::agent::{QuestionKind, now_secs};
 use crate::client::with_client;
+use crate::clock::now_secs;
 use crate::error::Result;
+use crate::events::QuestionKind;
 use crate::output::write_stdout;
 use crate::protocol::SessionInfo;
 use crate::text::sessions::{state_name, table};
@@ -54,6 +55,7 @@ fn json_of(s: &SessionInfo) -> Value {
         "name": s.name,
         "workspace": s.path,
         "model": s.model,
+        "agent": s.agent,
         "state": state_name(s.state),
         "created": s.created,
         "queued": s.queued,

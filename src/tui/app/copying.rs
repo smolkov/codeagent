@@ -193,6 +193,13 @@ impl App {
                 let text = details.text();
                 effects.extend(self.copy_out(text));
             }
+            KeyCode::Char('o') => {
+                if let Some(file) = &details.open {
+                    // Relative to the session's workspace; an absolute
+                    // path stays as it is.
+                    effects.push(Effect::OpenFile(self.session.path.join(file)));
+                }
+            }
             _ => {}
         }
         effects

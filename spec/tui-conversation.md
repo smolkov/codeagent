@@ -17,7 +17,9 @@ What the conversation shows, and how its text is copied and opened. Part of the 
 
 The tools are shown by short names: `read` (`read_file`), `ls`
 (`list_files`), `search` (`search_files`), `edit` (`edit_file`), `write`
-(`write_file`), `run` (`run_command`); other tools by their own name. The
+(`write_file`), `run` (`run_command`), `move` (`move_file`), `delete`
+(`delete_file`), `fetch` (`fetch_url`), `image` (`generate_image`, see
+[`tools-images.md`](tools-images.md), "Display"); other tools by their own name. The
 short name is on the summary line, in the prompt bar of a permission
 question and in the title of the details view. Where the user reads or
 types a name the configuration uses, the real name stays: the rule text of
@@ -133,9 +135,10 @@ once that something happens and for how long:
   turn. With `tui.activity = "plain"` the two phases say `Thinking…` and
   `Writing…`.
 - **Tool text:** the tool as a verb (`run_command` Running, `read_file`
-  Reading, `edit_file` Editing, `write_file` Writing, `list_files` Listing,
-  `search_files` Searching; other tools `Running NAME`) and the main argument,
-  as on the call's summary line.
+  Reading, `fetch_url` Fetching, `edit_file` Editing, `write_file` Writing, `list_files` Listing,
+  `search_files` Searching, `move_file` Moving, `delete_file` Deleting,
+  `todo` `Updating tasks`; other tools `Running
+  NAME`) and the main argument, as on the call's summary line.
 - **In brackets:**
   - The time since the turn started: `14s`, `2m 05s`, `1h 03m`. The TUI notes
     it when it sees `working` after `idle`; after an attach to a session that
@@ -163,6 +166,39 @@ Animation:
 - **Stalled:** while thinking, when no event has come for 30 s, the glyph
   turns to the `warning` colour. The time stays. Nothing else changes: the
   provider's own timeouts and retries decide whether the request failed.
+
+## Task list
+
+The model's task list (the `todo` tool, see [`tools-model.md`](tools-model.md),
+"todo"; RFC 0046), from the last `todo_changed` of the session's log, so
+it is there again after an attach or a resume.
+
+```
+✓ Read the parser
+▸ Fix the off-by-one
+○ Run the tests
+✻ Untangling… (14s · ↓ 1.2k tokens · Esc cancel)
+```
+
+- **While the session works:** one row per item, above the activity line;
+  with no activity line (`tui.activity = "off"`), with an empty row above
+  the list. Done items have `✓` in the `success` colour and dim text, the
+  active one `▸` in the `accent` colour and bold text, pending ones a dim
+  `○`; with ASCII symbols `x`, `>` and `-`.
+- **At most 8 rows.** A longer list shows 7 items and a row `+N more`, N
+  being the items left out. The 7 start two items before the active item,
+  or before the first item not done when none is active, and go no further
+  than the end.
+- **After the turn** the list folds to one dim row, `Tasks 3/5 done`, with
+  an empty row above it, until every item is done or the list is empty;
+  then it goes.
+- **Hidden** when the list is empty, while a permission, limit or question
+  prompt is open, after the session ended, and below 14 rows of terminal.
+  The conversation keeps at least 3 rows above it; rows that do not fit are
+  cut from the bottom. Text that does not fit the width is cut with `…`.
+- No key shows or hides it: `Ctrl-T` is taken by the tool previews.
+- Like the activity line, it is not part of the conversation: not saved,
+  not scrolled, not selected.
 
 ## Copy
 
@@ -293,7 +329,9 @@ view over the whole screen:
   its tool and file; the title counts the files. Without any, a notice says
   `the last turn changed no file`.
 - Keys: `Up` / `Down` (also `k` / `j`), `PgUp` / `PgDn` (also `Space`),
-  `Home` / `End` scroll; `/` types a search, `Enter` finds it (in any case)
+  `Home` / `End` scroll; `o` opens a made image with the system viewer
+  (`generate_image`, only locally, see [`tools-images.md`](tools-images.md),
+  "Display"); `/` types a search, `Enter` finds it (in any case)
   and `Esc` drops it; `n` / `N` find the next / previous match, round the end;
   the line found is marked, and `not found: …` says when there is none. `y`
   copies all of it, `w` turns wrapping off and on (without it, `Left` /

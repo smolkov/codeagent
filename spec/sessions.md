@@ -76,7 +76,9 @@ Statements marked **(assumption)** need a decision from the user.
 - **Working and waiting:** see [Background work](#background-work).
 - **Kill:** ends the session and deletes its saved files and its
   [scratch directory](#scratch-directory). A running turn is
-  cancelled first (same as cancelling in the TUI). Attached clients get
+  cancelled first (same as cancelling in the TUI), then its background
+  commands are stopped (see `spec/tools-run.md`, "Background commands");
+  a server stop stops them too. Attached clients get
   `ended`; TUIs show "session ended" and offer the session list.
 - **Failure:** if a session's task fails (a bug, a panic), the session
   sends `error` and `ended` with reason `failed` and becomes `saved` again;
@@ -108,7 +110,7 @@ full output of a long command.
   not ask (see `spec/config.md`, "Built-in rules"). Redirections of
   `run_command` into it, also as `$TMPDIR/…` and `$CODEAGENT_TMP/…`, do
   not ask either; the command itself is checked as always. Commands get it
-  as `TMPDIR` and `CODEAGENT_TMP` (see `spec/tools.md`, "run_command"), and
+  as `TMPDIR` and `CODEAGENT_TMP` (see `spec/tools-run.md`, "run_command"), and
   the system prompt names it.
 - **Removed** with everything in it, without following links, when the
   session is killed, and when `codeagent run` ends unless `--keep-tmp` was
@@ -224,7 +226,7 @@ A permission question also has:
 | `proposals` | Allow rules for "always", narrowest first (see [`tools.md`](tools.md), "Permissions"). |
 | `text` | The model's text in the same answer before the tool call, if any, so the user sees what the model said it was about to do. |
 
-Starting a language server (see [`tools.md`](tools.md), "lsp") is a
+Starting a language server (see [`tools-lsp.md`](tools-lsp.md), "lsp") is a
 permission question too: `call` is the `lsp` call, `details` are of the
 kind `lsp_start` (server, command, root, environment), the reason is
 `starting a language server ([lsp] start = "ask")`, there are no proposals,
@@ -234,7 +236,7 @@ and its choices have no "always". Its `summary` is
 A limit question has the limit and the counts reached instead of `call`,
 `details` and `proposals`.
 
-A question from the model (`ask_user`, see [`tools.md`](tools.md),
+A question from the model (`ask_user`, see [`tools-model.md`](tools-model.md),
 "ask_user") has instead:
 
 | Field | Meaning |
@@ -282,14 +284,14 @@ choice or rule is rejected with a message, and the question stays open.
 
 Before running an `edit_file` or `write_file` call that was allowed, the
 server checks the file again; if it changed since the question opened, the
-call fails (see [`tools.md`](tools.md), "edit_file").
+call fails (see [`tools-files.md`](tools-files.md), "edit_file").
 
 ### Clients
 
 | Client | Shows a question as | Answers with |
 |--------|---------------------|--------------|
 | TUI | Expanded tool call and prompt bar (see [`tui-questions.md`](tui-questions.md), "Permission prompts"); a question from the model as a box ("Questions from the model"). | Keys `y`, `a`, `n`, `e`, `Esc`; in the box, the option keys. |
-| Terminal: `codeagent chat` | In the conversation with the session, or alone with `--questions`: the fields as text, the diff or command, and a numbered list of choices (see [`command.md`](command.md)); a question from the model one question after another with numbered options. | A line on standard input, or options for scripts. |
+| Terminal: `codeagent chat` | In the conversation with the session, or alone with `--questions`: the fields as text, the diff or command, and a numbered list of choices (see [`command-chat.md`](command-chat.md)); a question from the model one question after another with numbered options. | A line on standard input, or options for scripts. |
 | Terminal: `codeagent run` | The same text on standard error, when standard input is a terminal. | A line on standard input. |
 | Web UI (later) | A page with the same fields. | The same answers. |
 
@@ -341,12 +343,19 @@ also queued messages; the values stay in the server's memory only.
   `events.jsonl`, with the text saved in them (see [`skills.md`](skills.md),
   "Saving"); a log of an older `codeagent` has none. The format stays `1`.
 
+  The session's agent is the one of the last `agent_changed` event, with
+  the text and rules saved in it (see [`agents.md`](agents.md), "Saving");
+  a log without one runs `build`. `session.json` has the agent's name, for
+  the session list; it is left out for `build` and missing in a file of an
+  older `codeagent`. The format stays `1`.
+
   The configuration is not saved: it is read again on resume. One JSON
   value per line; a last line cut by a crash is left out when loading. A
   file of a newer format than the running `codeagent` reads is refused and left
   untouched.
 - **Statistics:** the session counts every event as it publishes it, for
-  `session_status` (see [`architecture.md`](architecture.md), "Protocol"). On
+  `session_status` (see [`architecture.md`](architecture.md), "Protocol").
+  Images made by an image model are counted per model (`images`, RFC 0047). On
   resume, and for a saved session, which is not resumed for it, the log is
   counted again: it is the truth, and the counts are not saved. A line without
   `at` (an older `codeagent`) has an unknown time; the format stays `1`. Events that
@@ -362,7 +371,9 @@ also queued messages; the values stay in the server's memory only.
     requests go to the model in effect: the `from` of the first
     `model_changed`, or the model of `session.json` when the log never
     changes it; each `model_changed` sets it for the events after it. Before
-    a first `model_changed` without `from`, the model is `unknown`.
+    a first `model_changed` without `from`, the model is `unknown`. An
+    `images_made` event (RFC 0047) counts its images and tokens for the image
+    model it names, not as a request.
   - **Per day:** an event's day is its `at` in the client's time zone, which
     the request gives as an offset from UTC. A range is the last 7 or 30 days,
     today included, or all time. Events without `at` count only in all time,
@@ -405,7 +416,13 @@ also queued messages; the values stay in the server's memory only.
   unique or a given one. Image names in the file must be `<sha256>.<ext>`
   and match their bytes. Session rules ("always" answers) in the file are
   left out, and `codeagent import` names each one: a file from someone
-  else must not grant permissions (RFC 0035). Use them to
+  else must not grant permissions (RFC 0035). Active skills
+  (`skills_changed` events) and queued messages are left out and named the
+  same way: a skill's text is trusted as the user's and its directory
+  becomes readable, and a queued message would start a turn as soon as the
+  session resumes (RFC 0048). The session's agent (`agent_changed`
+  events) is kept, but without its `allow` rules and `allow` tool
+  defaults, and it can only make permissions stricter (RFC 0036). Use them to
   archive a session or move it to another machine.
 
 ## Open questions

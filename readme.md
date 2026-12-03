@@ -8,7 +8,7 @@ language server) behind permission rules, and shows every change and command.
 > Status: in development. The TUI (`codeagent`, `codeagent new`, `codeagent attach`), `codeagent run`
 > (one task, without the TUI), sessions in the background server, saved and
 > resumed (`ls`, `send`, `chat`, `kill`, `export`, `import`, `server`),
-> `codeagent models`, `codeagent skills`, `codeagent commit` and `codeagent completion` work. The TUI `/commit`
+> `codeagent models`, `codeagent skills`, `codeagent agents`, `codeagent commit` and `codeagent completion` work. The TUI `/commit`
 > dialog and context management come next. See [`todo.md`](todo.md).
 
 ## Install
@@ -60,7 +60,10 @@ locally too:
 
 | Script | Does |
 |--------|------|
-| `ci/check.sh` | `cargo fmt --check`, `clippy -D warnings`. |
+| `ci/check.sh` | `cargo fmt --check`, `clippy -D warnings`, and `ci/workflows.sh`. |
+| `ci/workflows.sh` | The pipeline files keep their hardening: actions pinned by commit, checkouts without the token, secrets only on steps, `cargo publish --no-verify`, no cache in GitLab jobs with artifacts. |
+| `ci/settings.sh` | Checks the GitHub settings that guard a release, read-only (needs `gh`); see [Release](#release). |
+| `ci/live.sh build`, `ci/live.sh run` | The live tests against real APIs: built without the keys, run without cargo. |
 | `ci/test.sh` | `cargo test`, and the tests of the scripts. |
 | `ci/crate.sh [--allow-dirty]` | Packs the crate as crates.io gets it; builds and tests it. |
 | `ci/build.sh TARGET` | Release build; Linux targets are musl and checked static. Needs `musl-tools`, or `cargo-zigbuild` for another architecture. |
@@ -90,12 +93,13 @@ Tab then completes commands, options, and the configured models for
 | `codeagent chat` | Chat with a session in the terminal, or answer its questions. |
 | `codeagent models` | List configured providers and models. |
 | `codeagent skills` | List the skills found for the current directory. |
+| `codeagent agents` | List the agents found for the current directory (`-C DIR` for another). |
 | `codeagent commit` | Print a commit message for the staged changes (`-a`: all changes of tracked files): `codeagent commit -a \| git commit -a -F -`. |
 | `codeagent export`, `codeagent import` | Write a session to a file, add one from a file. |
 | `codeagent server` | Run, stop or check the background server. |
 | `codeagent completion [SHELL]` | Print the shell code for Tab completion. |
 
-All options and exit codes: [`spec/command.md`](spec/command.md).
+All options and exit codes: [`spec/command.md`](spec/command.md), and for `codeagent chat` [`spec/command-chat.md`](spec/command-chat.md).
 
 ## The TUI
 
@@ -119,6 +123,7 @@ result.
 | `Ctrl-O` | Choose the model: type to filter, `Up` / `Down` select, `Enter` changes it, `Esc` closes. |
 | `Ctrl-S` | Session list: `Enter` attach, `n` new (workspace, name, then the model), `r` rename, `Space` mark, `d` delete (the marked ones, or the selected one), `/` filter, `Esc` close. |
 | `Ctrl-N` / `Ctrl-P` | Attach to the next / previous session. |
+| `Shift-Tab` | In the input: the next agent (`build`, `plan`, then yours). |
 | `Tab` | Switch to the conversation: `Up` / `Down` select, `Enter` expands a tool call, `o` opens it in a view with all of it (`/` search, `y` copy, `w` wrap), `y` copies the entry, `Y` its code block, `?` shows help. |
 | `Ctrl-Y` / `Ctrl-T` | Copy the last answer / show or hide the tool calls of the last turn. |
 | `Ctrl-V` / `Alt-V` | Paste a screenshot from the clipboard as `[Image #1]` (or its text); `/image PATH` and dropped image files work too. Models read them when their table has `images = true` (default for `anthropic` and `gemini`). |
@@ -131,11 +136,11 @@ widens the rule, `Enter` confirms), `n` no, `e` no with a message to the model,
 Commands: `/help`, `/model [PROVIDER/MODEL]` (without one, choose it as with
 `Ctrl-O`; with `--default` also make it the default of new sessions), `/sessions`, `/new [NAME]` (a session in the same workspace; the model
 picker starts on `default_model`, so `Enter` takes it), `/attach [NAME]`,
-`/rename NAME`, `/status [NAME]`, `/stats [7d|30d|all]`, `/lsp` (the language servers; `r` restart, `k` stop), `/skills [NAME]` (choose the session's skills; with a name, turn one on or off), `/settings`, `/theme [NAME]`, `/kill`, `/copy [N|code]`
-(the last answer, the one N back, or its last code block), `/diff` (the changes of the last turn), `/detach`, `/quit`. `/` in the empty input lists them:
+`/rename NAME`, `/status [NAME]`, `/stats [7d|30d|all]`, `/lsp` (the language servers; `r` restart, `k` stop), `/skills [NAME]` (choose the session's skills; with a name, turn one on or off), `/agent [NAME]` (choose the session's agent; with a name, set it), `/agents running` (every running session with its agent and what it does now; `Enter` attaches, `a` changes its agent), `/settings`, `/theme [NAME]`, `/kill`, `/copy [N|code]`
+(the last answer, the one N back, or its last code block), `/diff` (the changes of the last turn), `/image-gen PATH PROMPT` (an image from the image model, see [Images](#images)), `/detach`, `/quit`. `/` in the empty input lists them:
 type to search, `Up` / `Down` select, `Enter` runs, `Tab` completes, `Esc` closes
-the list and keeps the text. After `/attach `, `/model ` and `/skills ` a list
-offers the session names, models and skills the same way. The list also shows commands of later
+the list and keeps the text. After `/attach `, `/model `, `/skills ` and `/agent ` a list
+offers the session names, models, skills and agents the same way. The list also shows commands of later
 versions, dimmed. A message that starts with `/` is written `//…`.
 
 Switching keeps each session's unsent input, scroll position and expanded tool
@@ -171,7 +176,8 @@ text       = "#abb2bf"
 accent     = "#61afef"
 ```
 
-The session row ends with the tokens the session has used, `in 45.1k out 3.2k`.
+The session row names the session's agent before the model, and ends with
+the tokens the session has used, `in 45.1k out 3.2k`.
 Input counts the history again with each request, so this is neither the context
 size nor a bill.
 
@@ -236,13 +242,26 @@ the TUI in the place of the input (what you typed is kept) or as numbered lines 
 can always type your own answer instead. The turn goes on with the answer.
 `ask_user = "deny"` in `[permissions]` turns it off.
 
+The model can start a command in the background (`run_command` with
+`background`), such as a development server, and read its output later
+with `command_output`; at most 4 run at once. They end with the session or
+the server, not with the turn. The status box (`/status`) lists them, and
+a digit stops one.
+
+On work with several steps the model keeps a task list with the `todo`
+tool. The TUI shows it above the activity line while the turn runs and as
+`Tasks 3/5 done` after it, `codeagent chat` shows a line for each change,
+and `codeagent run --report` includes the last list. `todo = "deny"` in
+`[permissions]` turns it off.
+
 ```sh
 codeagent new -d --name api ~/ws/api       # start a session, print its name
 codeagent attach api                       # open it in the TUI
 codeagent -c                               # go on with this directory's last session
 codeagent send -c "and the docs too"       # send to it without attaching
 codeagent send api "run the tests and fix what fails"
-codeagent ls                               # name, workspace, model, state, age
+codeagent new -d --agent plan              # a session with an agent
+codeagent ls                               # name, workspace, model, agent, state, age
 codeagent chat                             # new session here, chat in the terminal
 codeagent chat api                         # chat with a running session
 codeagent chat --questions                 # only answer questions, of all sessions
@@ -259,7 +278,8 @@ codeagent import api.json                  # add it again (e.g. on another machi
 streams back with one line per tool call. `Ctrl-C` cancels the running
 turn, `Ctrl-D` detaches (the session keeps working), `/help` lists the
 commands (`/cancel`, `/model`, `/usage`, `/status [NAME]`, `/stats [RANGE]`, `/sessions`, `/attach NAME`,
-`/new [NAME] [PROVIDER/MODEL]`, `/models`, `/detach`, `/kill`). It shows each question
+`/new [NAME] [PROVIDER/MODEL]`, `/models`, `/skills [NAME]`, `/agent [NAME]`,
+`/agents running`, `/detach`, `/kill`). It shows each question
 with the diff or command and reads the answer as a line: `y` allow, `a` always (then a rule), `n` deny, `e` deny
 with a message, `c` cancel the turn; for a limit question `y` continue,
 `n` stop; for a question from the model an option's number (`1,3: text`
@@ -331,9 +351,14 @@ stricter `[permissions]`. `CODEAGENT_MODEL` overrides `default_model` and
 ## Permissions
 
 Every tool call of the model is allowed, asked about or denied. By default
-reading is allowed, and changing files and running commands ask. Rules in
-`[permissions]` change that, grouped by action; each key is a tool or a
-group (`read`, `edit`):
+reading is allowed, and changing files and running commands ask. Moving
+and deleting have tools of their own, `move_file` and `delete_file`, so
+they are checked by path (in the `edit` group) rather than as `mv` and `rm`
+commands. `fetch_url` reads web pages as text; it asks for each host,
+rules name hosts (`fetch_url = ["docs.rs", "*.github.com"]`), and local
+or private addresses are reached only when a rule names the exact host
+(`fetch_url(localhost)`). Rules in `[permissions]` change that, grouped by
+action; each key is a tool or a group (`read`, `edit`, `web`):
 
 ```toml
 [permissions.allow]
@@ -391,7 +416,8 @@ whose own tests need one keeps it with `[run_command] keep_env =
 Text from the model and from tools reaches your terminal without escape
 sequences, so it cannot write your clipboard or overwrite a question;
 questions show hidden characters as `⟨U+202E⟩` instead. An imported
-session brings no "always" rules along, and requests to a provider never
+session brings no "always" rules, active skills or queued messages along,
+and requests to a provider never
 follow a redirect.
 
 On Linux, commands can also run in a sandbox (needs `bwrap`, from the
@@ -510,7 +536,7 @@ command: rust-analyzer  It may run build scripts and macros of the project.
 turns the tool off. A project's `.codeagent/config.toml` can only turn it off.
 Sessions on the same project share one server; it stops after 10 minutes
 without use. `/lsp` shows the servers, their state and last error lines,
-and restarts or stops one. Details: [`spec/tools.md`](spec/tools.md),
+and restarts or stops one. Details: [`spec/tools-lsp.md`](spec/tools-lsp.md),
 "lsp", and [`spec/config.md`](spec/config.md), "LSP".
 
 ## Skills
@@ -531,11 +557,12 @@ description: Steps before tagging a release of a Rust crate.
 ```
 
 `codeagent` finds skills in the directories of your user file's `[skills] dirs`,
-then in `.opencode/skills`, `.claude/skills` and `.agents/skills` of the
-workspace, then in `~/.config/opencode/skills`, `~/.claude/skills` and
-`~/.agents/skills`, also in subdirectories (`synced/<id>/<skill>/`). When
+then in `~/.config/codeagent/skills`, `~/.config/opencode/skills`,
+`~/.claude/skills` and `~/.agents/skills`, then in `.codeagent/skills`,
+`.opencode/skills`, `.claude/skills` and `.agents/skills` of the workspace,
+also in subdirectories (`synced/<id>/<skill>/`). When
 two skills have the same name, the earlier
-directory wins. `codeagent skills` lists what it finds, and why a file is
+directory wins, so a repository cannot replace one of your skills. `codeagent skills` lists what it finds, and why a file is
 skipped.
 
 ```toml
@@ -553,6 +580,105 @@ command rules allow. The session keeps the text it read, also after a
 restart; `/skills` marks a skill whose file changed since. A project's
 `.codeagent/config.toml` cannot set `[skills]`. Details:
 [`spec/skills.md`](spec/skills.md).
+
+## Agents
+
+An agent is a role for a session: instructions for the model, and maybe a
+model, a temperature, a step limit and permission rules of its own.
+`codeagent` reads OpenCode's agent files, so agents you have for OpenCode
+work here too. Two are built in: `build`, the default, which changes
+nothing, and `plan`, which reads and plans: it has no tools that write
+files, denies redirections into files, and asks before every command.
+
+```markdown
+---
+description: Reconstructs and explains legacy C/C++ systems
+model: anthropic/sonnet
+temperature: 0.2
+color: "#7aa2f7"
+permission:
+  edit: deny
+  bash:
+    "git log*": allow
+    "*": ask
+---
+
+Act as a forensic code analyst. Do not modify code.
+```
+
+`codeagent` finds agents in your user file's `[agents] dirs`, then in
+`~/.config/opencode/agents` (and `agent`), then the built-in ones, then
+`.opencode/agents` (and `agent`) of the workspace. The name is the path
+without `.md`: `team/reviewer`. When two agents have the same name, the
+earlier one wins, so a repository cannot replace `build` or one of yours.
+`codeagent agents` lists what it finds, and why a file or key is left out.
+
+```toml
+[agents]
+dirs = ["~/ws/team-agents"]   # searched first
+default_dirs = true           # false: only dirs
+default = "plan"              # the agent of new sessions; default "build"
+```
+
+Choose one with `/agent` (a box with the agents, `Enter` sets one),
+`/agent NAME`, or `Shift-Tab` in the input, which goes round them;
+`codeagent new`, `run` and `chat` take `--agent NAME`, and `/agent` works in
+`codeagent chat` too. A change applies from the next turn; the conversation
+stays. The agent's model replaces the session's, unless you give one with
+`--model`.
+
+Rules: an agent's `deny` and `ask` always win, as in the config file. Only
+agents from your own directories may also allow more (`allow` rules, a
+looser tool default); lists mark them `widens permissions`, and a notice
+says so when one is set. An agent of the workspace can only make things
+stricter, and so can the agent of an imported session. `codeagent` keys
+OpenCode ignores go under `codeagent.permissions`, with the syntax of
+`[permissions]`:
+
+```markdown
+codeagent:
+  permissions:
+    allow:
+      run_command: ["cargo test", "git diff"]
+    deny:
+      run_command: ["git push"]
+```
+
+The session keeps the agent as it read it, also after a restart; `/agent`
+marks one whose file changed since. Subagents (`mode: subagent`) are listed
+but not supported yet. Details: [`spec/agents.md`](spec/agents.md).
+
+## Images
+
+With an image model in the user file, the model gets the tool
+`generate_image`: it makes icons, placeholder pictures or illustrations
+from a prompt and saves them (PNG, JPEG or WebP, by the extension), or
+edits images of the workspace you name. It uses OpenAI's image API (or a
+server that speaks it) or a Gemini image model; Anthropic makes no images.
+
+```toml
+[providers.openai]
+api         = "openai-compatible"
+base_url    = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[providers.openai.models.image]
+id   = "gpt-image-1"
+kind = "image"            # an image model: no context_window, never a chat model
+
+[tools]
+image_model = "openai/image"
+```
+
+Each image costs money, so the call asks by default, also in the scratch
+directory; the question shows the whole prompt, the model, the size and the
+files. Allow it with `generate_image = ["assets/**"]` in
+`[permissions.allow]`; `edit` rules do not cover it. A chat model that reads
+images sees what it made and can try again. In the TUI, `o` in the details
+view of the call opens the image (locally, not over SSH), and
+`/image-gen PATH PROMPT` makes one without asking the chat model. `/status`
+and `/stats` count the images per image model. Details:
+[`spec/tools-images.md`](spec/tools-images.md).
 
 ## Limits
 
@@ -613,8 +739,10 @@ A tag `vX.Y.Z` releases; the pipelines do the rest (RFC 0020):
    `## X.Y.Z - YYYY-MM-DD`.
 2. Set `version = "X.Y.Z"` in `Cargo.toml`, run `cargo build` (updates
    `Cargo.lock`), and commit.
-3. `git tag -a vX.Y.Z -m vX.Y.Z`, then push the commit and the tag, to
-   GitHub and to the GitLab mirror.
+3. Push the commit to `main`, then `git tag -a vX.Y.Z -m vX.Y.Z` and push
+   the tag, to GitHub and to the GitLab mirror. A tag on a commit that is
+   not on `main` releases nothing: the `version` job stops
+   (`ci/version.sh on-main`).
 4. GitHub audits the dependencies (nothing is built while an advisory
    is open, `ci/audit.sh`), checks, builds all targets (with `cargo
    auditable`), packs, tests the Debian packages,
@@ -637,6 +765,21 @@ crates.io, once:
   you). Then set the repository variable `CRATES_IO` to `true`
   (`gh variable set CRATES_IO --body true`); until then the release skips
   crates.io. Later releases publish without a stored token.
+- `cargo publish` runs with `--no-verify`: the `check` job already built
+  and tested the packed crate, and no dependency's build code runs while
+  the token exists.
+
+Settings that guard a release (RFC 0049). `sh ci/settings.sh` checks them
+and prints one line each; it changes nothing.
+
+| Setting | Value |
+|---------|-------|
+| Ruleset on tags | Target tags `refs/tags/v*`, active; restrict creations, updates and deletions; only you in the bypass list. |
+| Ruleset on `main` | Active; block force pushes; restrict deletions. No required checks or pull requests, so you can still push directly. |
+| Environment `crates-io` | Required reviewer: you; admins cannot bypass; deployment branches and tags: selected, tag `v*`. Every publish then waits for your approval in the browser, which a stolen push credential or a coding agent cannot give. |
+| Environment `live` | Created before the `ANTHROPIC_API_KEY` secret is added to it; required reviewer: you; deployment branch `main`. |
+| Actions, general | Require actions to be pinned to a full-length commit SHA. |
+| Advanced security | Dependabot alerts and security updates on. |
 
 ## Specification
 

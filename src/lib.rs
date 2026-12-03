@@ -1,15 +1,18 @@
 //! `codeagent`: AI coding agent for the terminal. Behaviour: `spec/`.
 
-pub mod agent;
+pub mod agents;
 pub mod child;
 pub mod cli;
 pub mod client;
+pub mod clock;
 pub mod command;
 pub mod commit;
 pub mod complete;
 pub mod config;
 pub mod error;
+pub mod events;
 pub mod files;
+pub mod frontmatter;
 pub mod image;
 pub mod log;
 pub mod lsp;
@@ -30,3 +33,4 @@ pub mod sync;
 pub mod text;
 pub mod tools;
 pub mod tui;
+pub mod turn;

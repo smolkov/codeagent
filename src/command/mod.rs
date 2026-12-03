@@ -1,5 +1,6 @@
 //! One module per command of `spec/command.md`: its arguments and its `run`.
 
+pub mod agents;
 pub mod attach;
 pub mod chat;
 pub mod commit;

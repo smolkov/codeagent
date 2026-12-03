@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::agent::{SessionEvent, State};
+use crate::events::{SessionEvent, State};
 
 /// No event for this long while waiting for the model: the glyph warns.
 pub const STALLED_AFTER: Duration = Duration::from_secs(30);
@@ -261,7 +261,7 @@ impl Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{CallState, ToolCallEvent};
+    use crate::events::{CallState, ToolCallEvent};
 
     fn state(state: State) -> SessionEvent {
         SessionEvent::State { state }

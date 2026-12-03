@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 
 use tokio::signal::unix::{SignalKind, signal};
 
-use crate::agent::{Closed, Question, SessionEvent, State, now_secs};
 use crate::client::{Client, Connect, unexpected};
+use crate::clock::now_secs;
 use crate::command::common::create;
 use crate::error::{Error, Result};
+use crate::events::{Closed, Question, SessionEvent, State};
 use crate::output::note;
 use crate::protocol::{
     ModelInfo, Notice, Payload, Request, ServerMessage, SessionInfo, TokenTotals,
@@ -42,6 +43,8 @@ commands:
                    MODEL is PROVIDER/MODEL, default: default_model
   /models          list the configured models
   /skills [NAME]   list the skills (* active); with a name, turn it on or off
+  /agent [NAME]    list the agents (* this session's); with a name, set it
+  /agents running  the running sessions: agent, what they do, turn time
   /lsp             list the language servers
   /lsp restart NAME, /lsp stop NAME
                    restart or stop a language server
@@ -53,15 +56,20 @@ Ctrl-C cancels the running turn; twice when idle detaches.
 
 /// Which session to talk to.
 pub enum Target {
-    /// An existing session; `model` switches it first.
-    Attach { name: String, model: Option<String> },
+    /// An existing session; `agent` and `model` switch it first.
+    Attach {
+        name: String,
+        model: Option<String>,
+        agent: Option<String>,
+    },
     /// A `new` request.
     New(Request),
-    /// The last session of the request's workspace, with its model changed
-    /// to `model`; without one, a session from the request.
+    /// The last session of the request's workspace, switched to `agent`
+    /// and `model`; without one, a session from the request.
     Continue {
         request: Request,
         model: Option<String>,
+        agent: Option<String>,
     },
 }
 
@@ -70,21 +78,24 @@ pub fn talk(ctx: &Context, target: Target) -> Result<()> {
     current_thread()?.block_on(async {
         let mut client = Client::connect(&Connect::chat(ctx, true)).await?;
         let name = match target {
-            Target::Attach { name, model } => {
-                if let Some(model) = model {
-                    client
-                        .request(Request::SetModel {
-                            session: name.clone(),
-                            model,
-                        })
-                        .await?;
-                }
+            Target::Attach { name, model, agent } => {
+                crate::command::common::switch(&mut client, &name, model, agent).await?;
                 name
             }
             Target::New(request) => create(&mut client, request).await?.name,
-            Target::Continue { request, model } => {
-                crate::command::common::continue_session(&mut client, &ctx.startup, request, model)
-                    .await?
+            Target::Continue {
+                request,
+                model,
+                agent,
+            } => {
+                crate::command::common::continue_session(
+                    &mut client,
+                    &ctx.startup,
+                    request,
+                    model,
+                    agent,
+                )
+                .await?
             }
         };
         let session = attach(&mut client, &name).await?;
@@ -248,13 +259,20 @@ fn skills_text(info: &crate::protocol::SkillsInfo, workspace: &std::path::Path) 
             about,
         ]);
     }
+    // Names, descriptions and paths may come from a repository: no escape
+    // sequences reach the terminal.
+    let clean = |text: &str| crate::text::safe::terminal(text).into_owned();
     let mut out = String::new();
     if rows.is_empty() {
         out.push_str("no skills found; searched:\n");
         for dir in &info.dirs {
-            out.push_str(&format!("  {}\n", show(dir)));
+            out.push_str(&format!("  {}\n", clean(&show(dir))));
         }
     }
+    let rows: Vec<Vec<String>> = rows
+        .iter()
+        .map(|row| row.iter().map(|cell| clean(cell)).collect())
+        .collect();
     for line in crate::output::columns(
         &rows,
         &[crate::output::Align::Left, crate::output::Align::Left],
@@ -263,7 +281,7 @@ fn skills_text(info: &crate::protocol::SkillsInfo, workspace: &std::path::Path) 
         out.push('\n');
     }
     for warning in &info.warnings {
-        out.push_str(&format!("warning: {warning}\n"));
+        out.push_str(&format!("warning: {}\n", clean(warning)));
     }
     out
 }
@@ -321,6 +339,46 @@ impl Talk {
                 names,
             })
             .await?;
+        Ok(())
+    }
+
+    /// `/agent`: the agents found, `*` before the session's, then the
+    /// warnings; `/agent NAME`: sets that agent. The change prints when its
+    /// event comes.
+    async fn agent(&mut self, argument: &str) -> Result<()> {
+        if argument == "running" {
+            let sessions = self.client.list().await?;
+            let text = crate::text::agents::running_table(
+                &sessions,
+                self.session.id,
+                crate::clock::now_ms(),
+            );
+            self.out(&text);
+            return Ok(());
+        }
+        if !argument.is_empty() {
+            self.client
+                .request(Request::SetAgent {
+                    session: self.session.name.clone(),
+                    name: argument.to_owned(),
+                })
+                .await?;
+            return Ok(());
+        }
+        let info = match self
+            .client
+            .request(Request::Agents {
+                workspace: self.session.path.clone(),
+                session: Some(self.session.name.clone()),
+            })
+            .await?
+        {
+            Payload::Agents(info) => *info,
+            other => return Err(unexpected(&other)),
+        };
+        let mut text = crate::text::agents::table(&info, &self.session.path, true);
+        text.push_str(&crate::text::agents::warnings(&info));
+        self.out(&text);
         Ok(())
     }
 
@@ -407,6 +465,7 @@ impl Talk {
                 Err(e) => Err(e),
             },
             "skills" => self.skills(argument).await,
+            "agent" | "agents" => self.agent(argument).await,
             "models" => match self
                 .client
                 .request(Request::Models {
@@ -476,6 +535,7 @@ impl Talk {
                         name,
                         model,
                         skills: Vec::new(),
+                        agent: None,
                     };
                     match create(&mut self.client, request).await {
                         Ok(session) => return Some(self.switch_to(&session.name).await),
@@ -1001,6 +1061,8 @@ mod tests {
             question: None,
             usage: TokenTotals::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         }
     }
 
@@ -1009,7 +1071,7 @@ mod tests {
         let text = sessions_text(&[info(1, "a"), info(2, "bb")], 2, 120);
         assert_eq!(
             text,
-            "  a   ~/ws  test/m  idle  2m\n* bb  ~/ws  test/m  idle  2m\n"
+            "  a   ~/ws  test/m  build  idle  2m\n* bb  ~/ws  test/m  build  idle  2m\n"
         );
         assert_eq!(sessions_text(&[], 1, 0), "no sessions\n");
     }
@@ -1080,6 +1142,28 @@ mod tests {
         assert_eq!(
             skills_text(&none, std::path::Path::new("/w")),
             "no skills found; searched:\n  ~/.claude/skills\n"
+        );
+    }
+
+    /// Security review of RFC 0036, finding 2: a repository's skill cannot
+    /// write escape sequences (OSC 52 sets the clipboard) to the terminal.
+    #[test]
+    fn skills_text_removes_escape_sequences() {
+        let info = crate::protocol::SkillsInfo {
+            skills: vec![crate::protocol::SkillInfo {
+                name: "x".into(),
+                description: "hi \x1b]52;c;aGFja2Vk\x07there\u{202e}".into(),
+                dir: "/w/.claude/skills/x".into(),
+                source: crate::skills::Source::Project,
+                shadowed_by: None,
+            }],
+            warnings: vec!["bad\x1b[2K.md: no description".into()],
+            ..Default::default()
+        };
+        let text = skills_text(&info, std::path::Path::new("/w"));
+        assert_eq!(
+            text,
+            "  x  .claude/skills/x  hi there\nwarning: bad.md: no description\n"
         );
     }
 

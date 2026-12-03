@@ -35,6 +35,38 @@ pub fn models(current: &OsStr) -> Vec<CompletionCandidate> {
     }
 }
 
+/// `--agent`: the agents the current directory finds, described by their
+/// description. Hidden agents are not offered.
+pub fn agents(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(current) = current.to_str() else {
+        return Vec::new();
+    };
+    let ctx = Context::new(Startup::from_process(), None);
+    let Some(workspace) = ctx.startup.current_dir.clone() else {
+        return Vec::new();
+    };
+    let options = ctx.load_options(workspace.clone());
+    let Ok(config) = config::load(&options) else {
+        return Vec::new();
+    };
+    let found = crate::agents::find_for(&config, &workspace, &options.env);
+    agent_candidates(&found, current)
+}
+
+/// The agents of the `Shift-Tab` round whose name starts with `prefix`.
+pub fn agent_candidates(found: &crate::agents::Found, prefix: &str) -> Vec<CompletionCandidate> {
+    found
+        .round()
+        .into_iter()
+        .filter(|name| name.starts_with(prefix))
+        .filter_map(|name| found.get(name))
+        .map(|a| {
+            let about = crate::text::safe::terminal(&a.description).into_owned();
+            CompletionCandidate::new(a.name.clone()).help(Some(StyledStr::from(about)))
+        })
+        .collect()
+}
+
 /// Session names of a running server; never starts one, and gives up
 /// after a short time.
 pub fn sessions(current: &OsStr) -> Vec<CompletionCandidate> {
@@ -75,12 +107,17 @@ pub fn model_candidates(config: &Config, prefix: &str) -> Vec<CompletionCandidat
         .providers
         .values()
         .flat_map(|provider| {
-            provider.models.values().map(move |model| {
-                (
-                    format!("{}/{}", provider.name, model.name),
-                    model.id.clone(),
-                )
-            })
+            // Only chat models: `--model` names a session's model.
+            provider
+                .models
+                .values()
+                .filter(|m| m.kind == crate::config::ModelKind::Chat)
+                .map(move |model| {
+                    (
+                        format!("{}/{}", provider.name, model.name),
+                        model.id.clone(),
+                    )
+                })
         })
         .filter(|(reference, _)| reference.starts_with(prefix))
         .map(|(reference, id)| CompletionCandidate::new(reference).help(Some(StyledStr::from(id))))
@@ -137,7 +174,7 @@ mod tests {
             workspace: "~/ws".into(),
             path: PathBuf::from("/ws"),
             model: "a/b".into(),
-            state: crate::agent::State::Idle,
+            state: crate::events::State::Idle,
             created: 0,
             updated: 0,
             turns: 0,
@@ -145,6 +182,8 @@ mod tests {
             question: None,
             usage: Default::default(),
             tmp: None,
+            running: None,
+            agent: "build".into(),
         };
         let sessions = [info("codeagent"), info("codeagent-2"), info("docs")];
         let names: Vec<String> = session_candidates(&sessions, "co")

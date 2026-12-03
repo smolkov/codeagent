@@ -1,4 +1,4 @@
-//! `run_command` (see `spec/tools.md`, "run_command").
+//! `run_command` (see `spec/tools-run.md`, "run_command").
 
 use std::collections::VecDeque;
 use std::io;
@@ -34,10 +34,10 @@ pub const ENV: [(&str, &str); 4] = [
 const DEFAULT_TIMEOUT_S: u64 = 120;
 const MAX_TIMEOUT_S: u64 = 600;
 /// From `SIGTERM` to `SIGKILL`.
-const KILL_AFTER: Duration = Duration::from_secs(2);
+pub(super) const KILL_AFTER: Duration = Duration::from_secs(2);
 /// How long output may still come after the shell exited, from processes
 /// it started in the background; then they are stopped.
-const AFTER_EXIT: Duration = Duration::from_millis(500);
+pub(super) const AFTER_EXIT: Duration = Duration::from_millis(500);
 /// Output kept from the end when the output is too long.
 const TAIL_BYTES: usize = 64 << 10;
 /// Least time between two progress messages.
@@ -48,6 +48,8 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 pub struct Args {
     command: String,
     timeout_s: Option<u64>,
+    /// Start it and return; read it with `command_output` (RFC 0046).
+    background: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -60,12 +62,21 @@ pub struct Op {
     /// No provider keys; maybe the sandbox (RFC 0035).
     children: crate::child::Children,
     writable: crate::child::Writable,
+    background: bool,
 }
 
 pub(super) fn prepare(env: &Env, args: Result<Args, Failure>) -> Result<Call, Failure> {
     let args = args?;
     if args.command.trim().is_empty() {
         return Err("command is empty".to_owned().into());
+    }
+    let background = args.background.unwrap_or(false);
+    if background && args.timeout_s.is_some() {
+        return Err(
+            "timeout_s does not apply to a background command; stop it with command_output"
+                .to_owned()
+                .into(),
+        );
     }
     let timeout_s = in_range(
         "timeout_s",
@@ -91,6 +102,7 @@ pub(super) fn prepare(env: &Env, args: Result<Args, Failure>) -> Result<Call, Fa
             parts: checked.parts,
             redirects: checked.redirects,
             sandbox: env.workspace.children().sandbox_text(),
+            background,
         },
         decision: checked.decision,
         op: AnyOp::Run(Op {
@@ -100,6 +112,7 @@ pub(super) fn prepare(env: &Env, args: Result<Args, Failure>) -> Result<Call, Fa
             scratch: env.workspace.scratch().map(crate::scratch::Scratch::path),
             children: env.workspace.children().clone(),
             writable: env.workspace.writable(),
+            background,
         }),
     })
 }
@@ -136,6 +149,49 @@ impl Capture {
     }
 }
 
+/// A command that was started: the shell, its process group and the read
+/// end of its output.
+pub(super) struct Started {
+    pub child: Child,
+    pub group_id: Option<Pid>,
+    pub output: pipe::Receiver,
+}
+
+impl Op {
+    /// Starts the command: `sh -c` in its own process group, without
+    /// provider keys, maybe in the sandbox, with standard output and error
+    /// in one pipe.
+    fn spawn(&self) -> io::Result<Started> {
+        let (reader, writer) = io::pipe()?;
+        let mut command =
+            crate::child::shell(&self.children, &self.command, &self.cwd, &self.writable);
+        command
+            .envs(ENV)
+            .envs(
+                self.scratch
+                    .iter()
+                    .flat_map(|dir| [("TMPDIR", dir), ("CODEAGENT_TMP", dir)]),
+            )
+            .stdin(Stdio::null())
+            .stdout(writer.try_clone()?)
+            .stderr(writer)
+            .process_group(0);
+        let child = command.spawn()?;
+        // The command holds our copies of the pipe's write end.
+        drop(command);
+        let group_id = child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .map(Pid::from_raw);
+        let output = pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+        Ok(Started {
+            child,
+            group_id,
+            output,
+        })
+    }
+}
+
 enum End {
     Exited(ExitStatus),
     Timeout,
@@ -145,10 +201,22 @@ enum End {
 impl Op {
     pub async fn run(
         self,
-        _env: &Env,
+        env: &Env,
         cancel: CancellationToken,
         progress: Option<Progress>,
     ) -> ToolOutput {
+        if self.background {
+            if let Err(e) = env.jobs.room() {
+                return ToolOutput::error(e);
+            }
+            return match self.spawn() {
+                Ok(started) => env.jobs.start(&self.command, started, cancel).await,
+                Err(e) => ToolOutput::error(
+                    crate::child::start_error(&self.children, &e)
+                        .unwrap_or_else(|| format!("cannot run the command: {e}")),
+                ),
+            };
+        }
         let mut progress = progress.map(Sender::new);
         let output = self.execute(cancel, progress.as_mut()).await;
         if let Some(sender) = &mut progress {
@@ -173,28 +241,11 @@ impl Op {
         cancel: CancellationToken,
         mut progress: Option<&mut Sender>,
     ) -> io::Result<ToolOutput> {
-        let (reader, writer) = io::pipe()?;
-        let mut command =
-            crate::child::shell(&self.children, &self.command, &self.cwd, &self.writable);
-        command
-            .envs(ENV)
-            .envs(
-                self.scratch
-                    .iter()
-                    .flat_map(|dir| [("TMPDIR", dir), ("CODEAGENT_TMP", dir)]),
-            )
-            .stdin(Stdio::null())
-            .stdout(writer.try_clone()?)
-            .stderr(writer)
-            .process_group(0);
-        let mut child = command.spawn()?;
-        // The command holds our copies of the pipe's write end.
-        drop(command);
-        let group_id = child
-            .id()
-            .and_then(|id| i32::try_from(id).ok())
-            .map(Pid::from_raw);
-        let mut output = pipe::Receiver::from_owned_fd(OwnedFd::from(reader))?;
+        let Started {
+            mut child,
+            group_id,
+            mut output,
+        } = self.spawn()?;
         let mut capture = Capture::default();
         let mut buf = vec![0u8; 16 << 10];
         let mut eof = false;
@@ -336,7 +387,7 @@ impl Sender {
 }
 
 /// `SIGTERM` to the group, `SIGKILL` 2 s later if the shell still runs.
-async fn stop(group_id: Option<Pid>, child: &mut Child) {
+pub(super) async fn stop(group_id: Option<Pid>, child: &mut Child) {
     signal(group_id, Signal::SIGTERM);
     if timeout(KILL_AFTER, child.wait()).await.is_err() {
         signal(group_id, Signal::SIGKILL);
@@ -348,7 +399,7 @@ async fn stop(group_id: Option<Pid>, child: &mut Child) {
     }
 }
 
-fn signal(group_id: Option<Pid>, signal: Signal) {
+pub(super) fn signal(group_id: Option<Pid>, signal: Signal) {
     if let Some(pid) = group_id {
         // ESRCH: the group is already gone.
         let _ = killpg(pid, signal);

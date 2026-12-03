@@ -1,5 +1,6 @@
 ---
 source: src/tui/tests/sessions.rs
+assertion_line: 500
 expression: text
 ---
                                                                                 
@@ -15,14 +16,14 @@ expression: text
                                                                                 
                                                                                 
 ── Sessions ────────────────────────────────────────────────────────────────────
-      NAME       WORKSPACE     MODEL             STATE      USED                
-  ■ ✓ project    ~/ws/project  anthropic/sonnet  working    12m                 
-▶ ■   project-2  ~/ws/project  local/qwen        idle       2h                  
-  ■   docs       ~/ws/docs     anthropic/opus    ● waiting  3m                  
-  ■   old        ~/ws/old      anthropic/sonnet  saved      12d                 
+      NAME       AGENT  WORKSPACE     MODEL             STATE      USED         
+  ■ ✓ project    build  ~/ws/project  anthropic/sonnet  working    12m          
+▶ ■   project-2  build  ~/ws/project  local/qwen        idle       2h           
+  ■   docs       build  ~/ws/docs     anthropic/opus    ● waiting  3m           
+  ■   old        build  ~/ws/old      anthropic/sonnet  saved      12d          
                                                                                 
 Delete 4 sessions? 1 is working, 1 waits for an answer. [y] yes  [n] no         
 y delete ─ n back                                                               
 ────────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach                                                  
-  project · ~/ws/project · anthropic/sonnet · 1/4 ●1 · 0/200k
+  project · ~/ws/project · build · anthropic/sonnet · 1/4 ●1 · 0/200k

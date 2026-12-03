@@ -276,26 +276,32 @@ impl<C: Codec> Inner<C> {
     /// The API key, read on first use; a failure is not kept, so a later
     /// request tries again.
     async fn key(&self) -> Result<Option<ApiKey>, ProviderError> {
-        self.key
-            .get_or_try_init(|| async {
-                let source = self.key_source.clone();
-                let env = Arc::clone(&self.env);
-                let resolved = tokio::task::spawn_blocking(move || {
-                    source.resolve(env.getenv(), KEY_CMD_TIMEOUT)
-                })
+        cached_key(&self.key, &self.name, &self.key_source, &self.env).await
+    }
+}
+
+/// The API key of provider `name`, read on first use into `cell`; a
+/// failure is not kept, so a later request tries again.
+pub(crate) async fn cached_key(
+    cell: &OnceCell<Option<ApiKey>>,
+    name: &str,
+    source: &KeySource,
+    env: &Arc<crate::startup::Startup>,
+) -> Result<Option<ApiKey>, ProviderError> {
+    cell.get_or_try_init(|| async {
+        let source = source.clone();
+        let env = Arc::clone(env);
+        let resolved =
+            tokio::task::spawn_blocking(move || source.resolve(env.getenv(), KEY_CMD_TIMEOUT))
                 .await
                 .map_err(|e| format!("reading the API key failed: {e}"))
                 .and_then(|r| r);
-                resolved.map_err(|message| {
-                    ProviderError::new(
-                        ErrorKind::Auth,
-                        format!("provider {}: {message}", self.name),
-                    )
-                })
-            })
-            .await
-            .cloned()
-    }
+        resolved.map_err(|message| {
+            ProviderError::new(ErrorKind::Auth, format!("provider {name}: {message}"))
+        })
+    })
+    .await
+    .cloned()
 }
 
 #[cfg(test)]

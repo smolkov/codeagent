@@ -3,7 +3,8 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::agent::{CallState, SessionEvent};
+use crate::events::{CallState, SessionEvent};
+use crate::tools::todo;
 
 use super::ansi::{BOLD, DIM, GREEN, RED, YELLOW, paint};
 use super::events::tool_line;
@@ -82,7 +83,10 @@ impl Conversation {
                 if let Some(summary) = &call.summary {
                     self.summaries.insert(call.id.clone(), summary.clone());
                 }
-                if !call.state.is_final() {
+                // A done task list shows as its `todo_changed` line.
+                if !call.state.is_final()
+                    || (call.name == todo::NAME && call.state == CallState::Done)
+                {
                     return String::new();
                 }
                 let summary = self.summaries.get(&call.id).map(String::as_str);
@@ -103,10 +107,18 @@ impl Conversation {
                 attempt,
                 max,
                 reason,
-            } => self.note(&crate::agent::retry_text(*attempt, *max, reason)),
+            } => self.note(&crate::events::retry_text(*attempt, *max, reason)),
             SessionEvent::ModelChanged { model, .. } => self.note(&format!("model is now {model}")),
             SessionEvent::SkillsChanged { added, removed } => {
                 self.note(&crate::skills::change_text(added, removed))
+            }
+            SessionEvent::AgentChanged { from, agent } => {
+                self.note(&terminal(&crate::agents::change_text(from, &agent.name)))
+            }
+            SessionEvent::TodoChanged { items } => {
+                let separator = if self.unicode { "·" } else { "-" };
+                let line = terminal(&todo::change_line(items, separator)).into_owned();
+                format!("{}{}\n", self.break_line(), self.paint(DIM, &line))
             }
             SessionEvent::Renamed { name } => self.note(&format!("session renamed to {name}")),
             SessionEvent::Ended { reason } => self.note(&format!("session ended: {reason}")),
@@ -114,6 +126,7 @@ impl Conversation {
             | SessionEvent::Question(_)
             | SessionEvent::QuestionClosed { .. }
             | SessionEvent::Usage { .. }
+            | SessionEvent::ImagesMade { .. }
             | SessionEvent::TurnEnd(_) => String::new(),
         }
     }

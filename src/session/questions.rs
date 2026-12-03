@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 
 use tokio::sync::oneshot;
 
-use crate::agent::{Answer, Closed, Question, Reply};
+use crate::events::{Answer, Closed, Question, Reply};
 
 /// An answer waiting for the agent to ask, or for its verdict.
 pub(super) struct Pending {
@@ -157,7 +157,7 @@ mod tests {
     use tokio::sync::oneshot::error::TryRecvError;
 
     use super::*;
-    use crate::agent::{LIMIT_CHOICES, Limit, QuestionKind, SessionRef, TurnInfo};
+    use crate::events::{LIMIT_CHOICES, Limit, QuestionKind, SessionRef, TurnInfo};
 
     type Verdict = oneshot::Receiver<Result<(), String>>;
 

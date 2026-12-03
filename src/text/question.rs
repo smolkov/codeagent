@@ -1,9 +1,9 @@
-//! A question as text, in the layout of `spec/command.md`, "codeagent chat".
+//! A question as text, in the layout of `spec/command-chat.md`.
 
 use std::fmt::Write as _;
 
-use crate::agent::{AskUser, Choice, Permission, Question, QuestionKind};
 use crate::config::Action;
+use crate::events::{AskUser, Choice, Permission, Question, QuestionKind};
 use crate::permissions::Decision;
 use crate::tools::{Details, PathDetails, group};
 
@@ -96,7 +96,7 @@ fn ask_intro(out: &mut String, a: &AskUser, unicode: bool) {
 }
 
 /// One question from the model with its numbered options and how to
-/// answer (see `spec/command.md`, "codeagent chat").
+/// answer (see `spec/command-chat.md`).
 pub fn ask_block(a: &AskUser, index: usize) -> String {
     let out = ask_block_text(a, index);
     // The model's text, with its hidden characters shown (RFC 0035).
@@ -174,13 +174,19 @@ fn permission(out: &mut String, question: &Question, p: &Permission, style: &Sty
             parts,
             redirects,
             sandbox,
+            background,
             ..
         } => {
             let sandbox = sandbox
                 .as_ref()
                 .map(|s| format!(", in {s}"))
                 .unwrap_or_default();
-            label(out, "in", &format!("{cwd}, timeout {timeout_s} s{sandbox}"));
+            let when = if *background {
+                "in the background, until stopped or the session ends".to_owned()
+            } else {
+                format!("timeout {timeout_s} s")
+            };
+            label(out, "in", &format!("{cwd}, {when}{sandbox}"));
             let width = parts
                 .iter()
                 .map(|p| p.text.chars().count())
@@ -276,6 +282,105 @@ fn permission(out: &mut String, question: &Question, p: &Permission, style: &Sty
             label(out, "asks", &p.reason_text);
             diff_block(out, &diff.text, style.colour);
         }
+        Details::MoveFile {
+            from,
+            to,
+            kind,
+            entries,
+            listed,
+            replaces,
+            created_dirs,
+        } => {
+            let what = if kind == "file" {
+                String::new()
+            } else {
+                format!("{kind} ")
+            };
+            label(
+                out,
+                "move",
+                &format!(
+                    "{what}{} → {}{}",
+                    where_(from),
+                    where_(to),
+                    count(*entries, kind)
+                ),
+            );
+            if *replaces {
+                label(out, "replaces", &where_(to));
+            }
+            if !created_dirs.is_empty() {
+                label(out, "creates", &created_dirs.join(", "));
+            }
+            label(out, "asks", &p.reason_text);
+            entry_list(out, listed, *entries, unicode);
+        }
+        Details::GenerateImage {
+            paths,
+            prompt,
+            model,
+            size,
+            count,
+            background,
+            format,
+            references,
+            mask,
+            replaces,
+        } => {
+            let mut what = format!("{model}, {format} {size}");
+            if *count > 1 {
+                let _ = write!(what, ", {count} images");
+            }
+            if let Some(background) = background {
+                let _ = write!(what, ", {background} background");
+            }
+            label(out, "image", &what);
+            for path in paths {
+                label(
+                    out,
+                    if *replaces { "file" } else { "new file" },
+                    &where_(path),
+                );
+            }
+            for path in references {
+                label(out, "sends", &where_(path));
+            }
+            if let Some(mask) = mask {
+                label(out, "mask", &where_(mask));
+            }
+            label(out, "asks", &p.reason_text);
+            // The whole prompt: it is what the user pays for.
+            block(out, &prompt.text);
+        }
+        Details::FetchUrl { url, host, private } => {
+            label(out, "fetch", url);
+            if *private {
+                label(
+                    out,
+                    "host",
+                    &format!("{host}, may be a local or private address: a rule names it"),
+                );
+            }
+            label(out, "asks", &p.reason_text);
+            let _ = writeln!(
+                out,
+                "  The whole URL goes to {host}; check that it carries nothing private."
+            );
+        }
+        Details::DeleteFile {
+            path,
+            kind,
+            entries,
+            listed,
+        } => {
+            label(
+                out,
+                "delete",
+                &format!("{kind} {}{}", where_(path), count(*entries, kind)),
+            );
+            label(out, "asks", &p.reason_text);
+            entry_list(out, listed, *entries, unicode);
+        }
         Details::WriteFile {
             path,
             exists,
@@ -319,6 +424,28 @@ fn permission(out: &mut String, question: &Question, p: &Permission, style: &Sty
             .find(|l| !l.trim().is_empty())
             .unwrap_or_default();
         label(out, "model", &format!("\"{}\"", cut(first, 200, unicode)));
+    }
+}
+
+/// ` (12 entries)` for a directory.
+fn count(entries: usize, kind: &str) -> String {
+    if kind == "directory" {
+        let what = if entries == 1 { "entry" } else { "entries" };
+        format!(" ({} {what})", group(entries))
+    } else {
+        String::new()
+    }
+}
+
+/// The first entries of a directory that is moved or deleted.
+fn entry_list(out: &mut String, listed: &[String], entries: usize, unicode: bool) {
+    if listed.is_empty() {
+        return;
+    }
+    block(out, &listed.join("\n"));
+    if entries > listed.len() {
+        let more = if unicode { "…" } else { "..." };
+        let _ = writeln!(out, "{more} {} more", group(entries - listed.len()));
     }
 }
 

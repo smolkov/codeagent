@@ -5,7 +5,9 @@ Token counters and the status box. Part of the [TUI](tui.md) specification.
 ## Token counters
 
 The session row ends with the tokens the session has used. They are the first
-thing cut on a narrow terminal, and left out until the first `usage` event.
+thing left out on a narrow terminal, then the workspace, then the agent;
+what is still too long is cut at the end with `…`. The tokens are left out
+until the first `usage` event.
 
 - **Input** and **output** are the sums over all requests of the session.
   Input counts the history again with every request, because that is what is
@@ -80,6 +82,15 @@ answer; a first answer that fails closes it with the error.
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+- **Background** (RFC 0046), after "This turn", when the session started
+  background commands (see [`tools-run.md`](tools-run.md), "Background
+  commands"): one row each, the running ones numbered from 1 (`1 bg2   npm
+  run dev ─ running 2m 05s ─ 300 B`), the ended ones with their end (`bg1
+  cargo build ─ exit code 0 ─ 2 kB`); the head says how many run. A digit
+  stops the running command of that number after a yes: the key row
+  becomes `stop bg2 (npm run dev)? y yes ─ any other key no`, and `y` sends
+  `stop_command`; the key row then says `bg2 stopped`, or the error. With
+  running commands the key row shows `1 stop` or `1–3 stop`.
 - The `secrets` row counts the secrets hidden from the model in the
   session (`3 hidden from the model`; see [`agent-loop.md`](agent-loop.md),
   "Secrets"); it is left out at zero.
@@ -100,7 +111,8 @@ answer; a first answer that fails closes it with the error.
 - "requests" counts the model requests that answered: from `usage` events, and
   from the counts at the end of a turn for requests that reported no usage.
   "retries" counts `retry` events, "error" the `error` events.
-- The box updates while it is open: every second while the session works, and
+- The box updates while it is open: every second while the session works
+  or a background command runs, and
   at the next second after an event of the attached session changed it. It
   does not poll an idle session. A refresh that fails keeps what is shown.
 - `Up` / `Down`, `PgUp` / `PgDn` and `Home` / `End` scroll a box taller than

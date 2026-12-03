@@ -12,13 +12,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{
-    CallResult, CallState, Closed, EndReason, INTERRUPTED, Question, Record, SessionEvent, State,
-    ToolCallEvent, TurnEnd, UserInput, now_ms,
+use crate::clock::now_ms;
+use crate::events::{
+    CallResult, CallState, Closed, EndReason, Question, SessionEvent, State, ToolCallEvent, TurnEnd,
 };
 use crate::image::{Image, Kind};
 use crate::protocol::{SessionInfo, Stats, TokenTotals};
 use crate::provider::Block;
+use crate::turn::{INTERRUPTED, Record, UserInput};
 
 /// The version of the files; a later `codeagent` reads older ones, never newer.
 pub const FORMAT: u32 = 1;
@@ -53,6 +54,10 @@ pub struct Meta {
     /// summed when the session resumes.
     #[serde(default)]
     pub usage: TokenTotals,
+    /// The agent's name (RFC 0036); empty from an older `codeagent`, which
+    /// is `build`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
 }
 
 impl Meta {
@@ -69,6 +74,7 @@ impl Meta {
             turns: 0,
             queued: Vec::new(),
             usage: TokenTotals::default(),
+            agent: String::new(),
         }
     }
 
@@ -94,6 +100,12 @@ impl Meta {
             question,
             usage: self.usage,
             tmp: None,
+            running: None,
+            agent: if self.agent.is_empty() {
+                crate::config::DEFAULT_AGENT.to_owned()
+            } else {
+                self.agent.clone()
+            },
         }
     }
 }
@@ -154,6 +166,62 @@ impl Bundle {
             _ => true,
         });
         rules
+    }
+
+    /// Takes the skill changes out of the log and returns the names of the
+    /// skills they turned on. A skill's text is trusted as the user's and
+    /// its directory becomes readable, so a file from someone else must not
+    /// bring them (RFC 0048).
+    pub fn take_skills(&mut self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        self.events.retain(|stamped| match &stamped.event {
+            SessionEvent::SkillsChanged { added, .. } => {
+                for skill in added {
+                    if !names.contains(&skill.name) {
+                        names.push(skill.name.clone());
+                    }
+                }
+                false
+            }
+            _ => true,
+        });
+        names
+    }
+
+    /// Keeps the agent changes of the log, but without their `allow` rules
+    /// and `allow` tool defaults, and marked as imported, so they can only
+    /// make permissions stricter (RFC 0036). Returns how many were left
+    /// out; a notice in the log says so.
+    pub fn restrict_agents(&mut self) -> usize {
+        let mut dropped = 0;
+        let mut last = None;
+        for stamped in &mut self.events {
+            if let SessionEvent::AgentChanged { agent, .. } = &mut stamped.event {
+                let (restricted, n) = (**agent).clone().imported();
+                dropped += n;
+                last = Some(restricted.name.clone());
+                **agent = restricted;
+            }
+        }
+        if dropped > 0 {
+            let name = last.unwrap_or_default();
+            self.events.push(Stamped {
+                at: Some(crate::clock::now_ms()),
+                event: SessionEvent::Notice {
+                    text: format!(
+                        "agent {name}: {dropped} allow rule{} of the imported session not used",
+                        if dropped == 1 { "" } else { "s" }
+                    ),
+                },
+            });
+        }
+        dropped
+    }
+
+    /// Takes the queued messages out and returns how many there were: they
+    /// would start turns as soon as the session resumes (RFC 0048).
+    pub fn take_queued(&mut self) -> usize {
+        std::mem::take(&mut self.meta.queued).len()
     }
 }
 

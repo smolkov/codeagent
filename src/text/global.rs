@@ -172,7 +172,16 @@ pub fn models(stats: &GlobalStats, unicode: bool) -> Option<ModelTable> {
         .iter()
         .map(|m: &ModelTotals| ModelRow {
             name: name(&m.model),
-            columns: columns(m.sessions, m.requests, m.input_tokens, m.output_tokens),
+            columns: {
+                let mut text = columns(m.sessions, m.requests, m.input_tokens, m.output_tokens);
+                // An image model (RFC 0047).
+                match m.images {
+                    0 => {}
+                    1 => text.push_str("  1 image"),
+                    n => text.push_str(&format!("  {n} images")),
+                }
+                text
+            },
             share: Some(
                 (m.tokens().saturating_mul(100))
                     .checked_div(all_tokens)
@@ -341,6 +350,7 @@ pub(crate) mod tests {
                     requests: 1100,
                     input_tokens: input - 1_000_000,
                     output_tokens: output - 40_000,
+                    images: 0,
                 },
                 ModelTotals {
                     model: "openai/gpt-old".into(),
@@ -349,6 +359,7 @@ pub(crate) mod tests {
                     requests: 300,
                     input_tokens: 1_000_000,
                     output_tokens: 40_000,
+                    images: 0,
                 },
             ],
             days,
@@ -435,5 +446,27 @@ Tokens per day (in + out)
         let text = text(&stats, &options(true));
         assert!(text.contains("Models         none\n\nTokens"), "{text}");
         assert!(text.ends_with("  1.2M tokens without a date\n"), "{text}");
+    }
+
+    /// An image model's row says how many images it made (RFC 0047).
+    #[test]
+    fn an_image_model_row_counts_its_images() {
+        let mut stats = week();
+        stats.models.push(ModelTotals {
+            model: "openai/image".into(),
+            configured: true,
+            sessions: 1,
+            requests: 0,
+            input_tokens: 10,
+            output_tokens: 4000,
+            images: 3,
+        });
+        let table = models(&stats, true).unwrap();
+        let row = table
+            .rows
+            .iter()
+            .find(|r| r.name.starts_with("openai/image"))
+            .unwrap();
+        assert!(row.columns.ends_with("  3 images"), "{}", row.columns);
     }
 }

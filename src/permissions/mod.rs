@@ -3,6 +3,7 @@
 
 mod check;
 mod command_pattern;
+mod host_pattern;
 mod path_pattern;
 mod session;
 pub mod shell;
@@ -13,6 +14,7 @@ mod tests;
 
 pub use check::{Checker, CommandDecision, Decision, PartDecision, Reason, RedirectDecision};
 pub use command_pattern::CommandPattern;
+pub use host_pattern::HostPattern;
 pub use path_pattern::{PathInfo, PathPattern};
-pub use session::{Proposal, SessionRules, command_proposals, path_proposals};
+pub use session::{Proposal, SessionRules, command_proposals, move_proposals, path_proposals};
 pub use workspace::{Area, Resolved, Workspace};

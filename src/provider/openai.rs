@@ -782,4 +782,39 @@ mod tests {
         // A body that is not JSON stays as it is.
         assert_eq!(status(502, "bad gateway").message, "HTTP 502: bad gateway");
     }
+
+    /// A made image after the results of `generate_image` (RFC 0047): the
+    /// result as a `tool` message, the image in a user message after it.
+    #[test]
+    fn an_image_after_tool_results() {
+        let image = crate::image::Image::from_bytes(crate::image::fixtures::png(2, 2)).unwrap();
+        let request = Request {
+            model: "m".into(),
+            system: String::new(),
+            messages: vec![Message {
+                role: Role::User,
+                content: vec![
+                    Block::ToolResult {
+                        call_id: "c1".into(),
+                        content: "created a.png".into(),
+                        is_error: false,
+                    },
+                    Block::Text {
+                        text: "The image generate_image made, to check it:".into(),
+                    },
+                    Block::Image(image.clone()),
+                ],
+            }],
+            tools: Vec::new(),
+            max_output_tokens: None,
+            temperature: None,
+            images: true,
+        };
+        let body = encode(&request);
+        let messages = body["messages"].as_array().unwrap();
+        let roles: Vec<&str> = messages.iter().filter_map(|m| m["role"].as_str()).collect();
+        assert!(roles.ends_with(&["tool", "user"]), "{roles:?}");
+        let user = messages.last().unwrap();
+        assert_eq!(user["content"][1]["type"], "image_url");
+    }
 }

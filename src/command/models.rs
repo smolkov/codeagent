@@ -3,7 +3,7 @@
 use clap::Args;
 
 use super::{Context, Execute};
-use crate::config::{self, Config, DefaultFrom, KeyStatus};
+use crate::config::{self, Config, DefaultFrom, KeyStatus, ModelKind};
 use crate::error::{Error, Result};
 use crate::output::{Align, columns, note, write_stdout};
 use crate::text::short_tokens;
@@ -79,13 +79,20 @@ pub fn render_table(config: &Config, getenv: impl Fn(&str) -> Option<String>) ->
             {
                 marks.push(default_mark(config.default_from));
             }
+            if model.kind == ModelKind::Image {
+                marks.push("image");
+            }
             if missing {
                 marks.push("no key");
             }
             rows.push(Row {
                 reference: format!("{}/{}", provider.name, model.name),
                 id: model.id.clone(),
-                context: short_tokens(model.context_window),
+                // An image model has no context (RFC 0047).
+                context: match model.kind {
+                    ModelKind::Chat => short_tokens(model.context_window),
+                    ModelKind::Image => "-".to_owned(),
+                },
                 marks,
             });
         }
@@ -117,7 +124,8 @@ pub fn render_json(config: &Config, getenv: impl Fn(&str) -> Option<String>) -> 
                     "provider": provider.name,
                     "name": model.name,
                     "id": model.id,
-                    "context_window": model.context_window,
+                    "kind": model.kind.name(),
+                    "context_window": (model.kind == ModelKind::Chat).then_some(model.context_window),
                     "max_output_tokens": model.max_output_tokens,
                     "default": default,
                     "default_from": default.then(|| config.default_from.name()),

@@ -10,6 +10,7 @@ use super::{Context, Execute};
 use crate::error::Result;
 use crate::output::{Align, columns, note, write_stdout};
 use crate::skills::{self, Found};
+use crate::text::safe::terminal;
 
 #[derive(Debug, Args)]
 pub struct Skills {
@@ -32,8 +33,10 @@ impl Execute for Skills {
         if self.json {
             return write_stdout(&render_json(&found));
         }
+        // Names, descriptions and paths may come from a repository: no
+        // escape sequences reach the terminal.
         for warning in &found.warnings {
-            note(&format!("warning: {warning}"));
+            note(&format!("warning: {}", terminal(warning)));
         }
         write_stdout(&render_table(&found, &workspace, home))
     }
@@ -47,7 +50,7 @@ pub fn render_table(found: &Found, workspace: &Path, home: Option<&Path>) -> Str
     if found.skills.is_empty() {
         let mut out = String::from("no skills found; searched:\n");
         for dir in &found.dirs {
-            out.push_str(&format!("  {}\n", show(&dir.path)));
+            out.push_str(&format!("  {}\n", terminal(&show(&dir.path))));
         }
         return out;
     }
@@ -60,10 +63,10 @@ pub fn render_table(found: &Found, workspace: &Path, home: Option<&Path>) -> Str
                 None => s.description.clone(),
             };
             vec![
-                s.name.clone(),
+                terminal(&s.name).into_owned(),
                 s.source.name().to_owned(),
-                show(&s.dir),
-                about,
+                terminal(&show(&s.dir)).into_owned(),
+                terminal(&about).into_owned(),
             ]
         })
         .collect();
@@ -104,4 +107,33 @@ pub fn render_json(found: &Found) -> String {
         "{}\n",
         serde_json::to_string_pretty(&value).unwrap_or_default()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::skills::{Skill, Source};
+
+    /// Security review of RFC 0036, finding 2: a repository's skill cannot
+    /// write escape sequences (OSC 52 sets the clipboard) to the terminal.
+    #[test]
+    fn the_table_removes_escape_sequences() {
+        let found = Found {
+            skills: vec![Skill {
+                name: "x".into(),
+                description: "hi \x1b]52;c;aGFja2Vk\x07there".into(),
+                dir: PathBuf::from("/w/.claude/skills/x"),
+                source: Source::Project,
+                shadowed_by: None,
+                body: String::new(),
+            }],
+            ..Found::default()
+        };
+        assert_eq!(
+            render_table(&found, Path::new("/w"), None),
+            "x  project  .claude/skills/x  hi there\n"
+        );
+    }
 }

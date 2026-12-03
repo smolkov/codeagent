@@ -15,6 +15,12 @@ use crate::permissions::{SessionRules, Workspace};
 
 use super::*;
 
+mod edits;
+mod files;
+mod images;
+mod jobs;
+mod web;
+
 const CONFIG: &str = r#"
 [permissions]
 read_file = "allow"
@@ -47,6 +53,8 @@ impl Fixture {
             session: Arc::new(SessionRules::default()),
             workspace: Arc::new(Workspace::new(&root, &[], None).unwrap()),
             lsp: None,
+            jobs: Arc::default(),
+            images: None,
         };
         Fixture { tmp, env }
     }
@@ -109,10 +117,15 @@ impl Fixture {
 
 #[test]
 fn specs_cover_all_tools() {
-    // `lsp` is added by the agent when the session has a server.
+    // `lsp` is added by the agent when the session has a server,
+    // `generate_image` when it has an image model.
     let mut names: Vec<String> = specs().into_iter().map(|s| s.name).collect();
     names.push(super::lsp::spec().name);
-    assert_eq!(names, Tool::ALL.map(|t| t.name().to_owned()));
+    names.push(super::generate_image::spec().name);
+    names.sort();
+    let mut all = Tool::ALL.map(|t| t.name().to_owned());
+    all.sort();
+    assert_eq!(names, all);
     for spec in specs().into_iter().chain([super::lsp::spec()]) {
         assert_eq!(spec.input_schema["type"], "object");
     }
@@ -131,9 +144,9 @@ fn argument_errors() {
     assert!(e.contains("not valid JSON"), "{e}");
     let e = f.failed("read_file", json!({"path": "a", "limit": 5000}));
     assert_eq!(e, "limit must be 1–2000, not 5000");
-    let e = f.failed("delete_file", json!({}));
+    let e = f.failed("web_search", json!({}));
     assert!(
-        e.starts_with("unknown tool `delete_file`; tools are read_file"),
+        e.starts_with("unknown tool `web_search`; tools are read_file"),
         "{e}"
     );
     let e = f.failed("run_command", json!({"command": "ls", "timeout_s": 0}));

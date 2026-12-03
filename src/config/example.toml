@@ -33,3 +33,12 @@ max_output_tokens = 65536
 id                = "gemini-4-hydrogen"
 context_window    = 1048576
 max_output_tokens = 65536
+
+# An image model for the generate_image tool and /image-gen (RFC 0047).
+# Each image costs money; the call asks first.
+# [providers.gemini.models.draw]
+# id   = "gemini-2.5-flash-image"
+# kind = "image"
+#
+# [tools]
+# image_model = "gemini/draw"

@@ -13,7 +13,6 @@ expression: "screen(&mut app, 80, 24)"
                                                                                 
                                                                                 
                                                                                 
-                                                                                
 ────────────────────────────────────────────────────────────────────────────────
   /model [PROVIDER/MODEL]  Change or choose the model; --default saves it       
 ▶ /permissions             later version                                        
@@ -21,8 +20,9 @@ expression: "screen(&mut app, 80, 24)"
   /theme [NAME]            Choose the colour theme, saved as the default        
   /commit [HINT]           later version                                        
   /image PATH              Add an image file to the message (or Ctrl-V)         
+  /image-gen PATH PROMPT   Make an image with the image model, without the chat…
 ────────────────────────────────────────────────────────────────────────────────
 > /m                                                                            
 ────────────────────────────────────────────────────────────────────────────────
   idle · /help · Ctrl-D detach                                                  
-  project · ~/ws/project · anthropic/sonnet · 1/3 ●1 · 12.3k/200k · in 12k out …
+  project · ~/ws/project · build · anthropic/sonnet · 1/3 ●1 · 12.3k/200k

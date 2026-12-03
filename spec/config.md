@@ -11,8 +11,8 @@ Statements marked **(assumption)** need a decision from the user.
 
 | File                          | Scope   | May define |
 |-------------------------------|---------|------------|
-| `~/.config/codeagent/config.toml`  | User    | Everything: providers, models, defaults, `[limits]`, `[history]`, `[session]`, `[secrets]`, `[permissions]`, `[commit]`, `[tui]`, `[themes]`, `[lsp]`, `[skills]`, `[run_command]`, `[sandbox]`. |
-| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)). Not providers, models, `[history]`, `[session]`, `[tui]`, `[themes]`, `[skills]`, `[run_command]` or `[sandbox]`. |
+| `~/.config/codeagent/config.toml`  | User    | Everything: providers, models, defaults, `[limits]`, `[history]`, `[session]`, `[secrets]`, `[permissions]`, `[commit]`, `[tui]`, `[themes]`, `[lsp]`, `[skills]`, `[run_command]`, `[sandbox]`, `[tools]`. |
+| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)). Not providers, models, `[history]`, `[session]`, `[tui]`, `[themes]`, `[skills]`, `[run_command]`, `[sandbox]` or `[tools]`. |
 
 `$XDG_CONFIG_HOME` replaces `~/.config` when it is set.
 
@@ -35,7 +35,9 @@ TUI settings and themes are personal, so they are only allowed in the user
 file too; a project file with `[tui]` or `[themes]` is rejected the same way.
 So is a project file with `[skills]`: a path in it would let a repository
 put files from anywhere on the machine into the prompt and make them
-readable for the model (see [Skills](#skills)). `[history]` changes what
+readable for the model (see [Skills](#skills)). So is a project file with
+`[agents]`: a repository may bring agent files, but it cannot choose which
+one runs (see [Agents](#agents)). `[history]` changes what
 the model sees of its own work, so it is the user's too, and so is
 `[session]`, which decides where the model may write without asking.
 `[run_command]` and `[sandbox]` decide what commands get and may do, so a
@@ -48,7 +50,11 @@ command-line options.
 load error (exit `2`), not the "no user config file" message.
 
 The project file is `.codeagent/config.toml` in the workspace directory itself;
-parent directories are not searched.
+parent directories are not searched. It is read only if it is a regular
+file (a link to one counts) of at most 1 MiB; a link to `/dev/zero`, a FIFO
+or a larger file is a load error that names the file, `cannot read: not a
+regular file` or `cannot read: larger than 1024 KiB`, so that a repository
+cannot make `codeagent` block or run out of memory (RFC 0048).
 
 ### Environment variables
 
@@ -86,6 +92,9 @@ list_files     = "allow"
 search_files   = "allow"
 edit_file      = "ask"
 write_file     = "ask"
+move_file      = "ask"
+delete_file    = "ask"
+fetch_url      = "ask"
 run_command    = "ask"
 lsp            = "allow"
 
@@ -144,11 +153,20 @@ running commands asks. A tool key may be `allow`, `ask` or `deny`. A tool not
 named in `[permissions]` keeps its default. Unknown tool names are a load
 error. The tools themselves are described in [`tools.md`](tools.md).
 
-`ask_user` (questions from the model, see [`tools.md`](tools.md),
+`ask_user` (questions from the model, see [`tools-model.md`](tools-model.md),
 "ask_user") is `allow` or `deny`, default `allow`; `ask` is a load error,
 and rules cannot name it. `deny` leaves the tool out of every request. A
 project file may set it to `deny`, not to `allow`. Like the other keys, a
 change applies to sessions started after it.
+
+`todo` (the model's task list, see [`tools-model.md`](tools-model.md), "todo") is the
+same kind of key: `allow` or `deny`, default `allow`, `ask` a load error,
+no rules, and a project file may only set `deny`.
+
+`generate_image` (images from the image model, see
+[`tools-images.md`](tools-images.md)) is a tool key like the others, default
+`ask`, because each image costs money; rules name it by its paths. It is in
+no group.
 
 ### Tool groups
 
@@ -158,7 +176,11 @@ the group. Groups are only allowed in rules, not as tool keys.
 | Group | Tools |
 |-------|-------|
 | `read` | `read_file`, `list_files`, `search_files`, `lsp` |
-| `edit` | `edit_file`, `write_file` |
+| `edit` | `edit_file`, `write_file`, `move_file`, `delete_file` |
+| `web` | `fetch_url` |
+
+`generate_image` is in no group: `edit` rules do not allow it
+(RFC 0047).
 
 So `read = ["secrets/**"]` in `[permissions.deny]` keeps files below
 `secrets/` out of reading, listing, searching and language server questions
@@ -178,9 +200,10 @@ Rules are written in one of two forms:
   | Key | Required | Meaning |
   |-----|----------|---------|
   | `action` | yes | `allow`, `ask` or `deny`. |
-  | `tools` | yes | Tool names and groups, at least one. Either only file tools, or only `run_command`. |
+  | `tools` | yes | Tool names and groups, at least one. Only file tools, only `run_command`, or only `fetch_url`. |
   | `paths` | no | Path patterns, for file tools. Omitted: every path. |
   | `commands` | no | Command patterns, for `run_command`. Omitted: every command. |
+  | `hosts` | no | Host patterns, for `fetch_url`. Omitted: every host. |
   | `except` | no | Patterns of the same kind; when one of them matches, the rule does not apply. |
   | `message` | no | For `deny`: sent to the model with the denial. For `ask`: shown in the question and sent to the model if the user denies. Not allowed for `allow`. |
 
@@ -197,7 +220,8 @@ notation `ACTION TOOL(PATTERN)`, e.g. `deny run_command(rm)` or
 
 #### Path patterns
 
-For `read_file`, `list_files`, `search_files`, `edit_file`, `write_file`.
+For `read_file`, `list_files`, `search_files`, `edit_file`, `write_file`,
+`move_file`, `delete_file`.
 Patterns match the resolved path (see [`tools.md`](tools.md), "Paths").
 
 | Pattern | Matches |
@@ -216,6 +240,22 @@ case-sensitive. A trailing `/` is not allowed. **(assumption)**
 A path in an extra directory is matched by name patterns against its path
 below that directory, and by absolute patterns; relative patterns never
 match it.
+
+#### Host patterns
+
+For `fetch_url` (RFC 0046). A pattern is a host, without scheme, path or
+port: `docs.rs`, `127.0.0.1`, `[::1]`. `*.github.com` matches the
+subdomains of `github.com` (`raw.github.com`, `a.b.github.com`), not
+`github.com` itself; `*.` is the only wildcard, and only at the start of a
+name. Matching ignores case and a trailing `.`; an international name
+matches in its ASCII form (`bücher.example` and `xn--bcher-kva.example`
+are the same). The port of a URL does not count.
+
+A rule whose pattern is exactly the host, without `*.`, also lets
+`fetch_url` reach that host on a local or private address; see
+[`tools-web.md`](tools-web.md), "fetch_url". A rule naming a host the
+model may reach without asking also lets the model send that host
+anything in the URL: allow hosts you trust.
 
 #### Command patterns
 
@@ -255,12 +295,25 @@ matched on its own, word by word. **(assumption)**
   denied by `rm`, whatever options the wrapper has. An `allow` rule must
   match the part as written, so `ls` does not allow `sudo ls`.
 - `sh -c`, `bash -c`, `zsh -c`, `dash -c` and `ksh -c` (also with joined
-  flags such as `-ec`) with a literal string: the string is split and
+  flags such as `-ec`, flags with `+` such as `+x`, and options with a
+  value before `-c`: `-o posix`, `-O extglob`, `--rcfile FILE`,
+  `--init-file FILE`) with a literal string: the string is split and
   checked like a command line of its own, and the shell part itself only
   against `deny` and `ask` rules. With anything else (a variable, a
-  substitution) the part asks.
+  substitution, `-oc` where it is unclear which word is the string) the
+  part asks.
 - A command name that is only known when the command runs (`$CMD x`,
   `` `which ls` ``) asks, unless a `deny` or `ask` rule matches the part.
+- A word that is only known when the command runs — a variable
+  (`$X`, `${X:--exec}`), a substitution (`$(printf -- -exec)`) or a brace
+  expansion (`{-exec,}`, `{1..3}`; bash does it, `dash` does not) — may
+  stand for any word of a `deny` or `ask` pattern. If such a rule could
+  match that way, the part asks, offers no "always", and the reason says
+  `the command cannot be checked: a word is only known when it runs and
+  may match rule ask run_command(find ** -exec, …) (built-in)` (RFC 0048).
+  So `allow run_command(find)` does not allow `find . ${X:--exec} sh -c id
+  \;`. An `except` holds only for what it names as written: `cargo test
+  $FILTER` is the exception `cargo test`, `cargo $X` is not.
 - Order matters only among words, not among rules: a more specific `allow`
   never beats a broader `deny` or `ask`. To allow `cargo` except
   `cargo publish`, deny or ask for `cargo publish`, or use `except`.
@@ -317,7 +370,8 @@ For a call:
 1. Paths outside the workspace and `extra_dirs` are denied, whatever the
    rules say. Paths are resolved first (`..`, symbolic links), so a rule
    cannot be passed by spelling the path differently. `edit_file`,
-   `write_file` and redirections into an `extra_dirs` entry with
+   `write_file`, `move_file`, `delete_file` and redirections into an
+   `extra_dirs` entry with
    `access = "read"` are denied the same way.
 2. If any `deny` rule matches: deny.
 3. If any `ask` rule matches: ask.
@@ -326,6 +380,11 @@ For a call:
 5. Otherwise the tool's default action.
 
 The built-in rules (see below) are checked with the others, in step 2.
+So are the rules of the session's agent ([`agents.md`](agents.md),
+"Permissions"), with the source `agent NAME` and its file and line: an
+agent's `allow` never overrides a `deny` or `ask` of a file, and an agent's
+`deny` and `ask` win over every `allow`. Agent files in the workspace
+follow the rule of project files below: only stricter.
 
 Rules from the action tables and detailed rules, and the rules of the user
 and the project file, are all checked together; their order in the files does not matter. To make an
@@ -390,7 +449,8 @@ builtin_except = ["deploy/certs/*.pem", ".env.test"]
 It lifts only the built-in rules: a `deny` rule of the user or project
 file on the same path still denies.
 
-A `deny` rule for the `edit` group protects git's own files (RFC 0035):
+A `deny` rule for the `edit` group and `generate_image` (RFC 0047)
+protects git's own files (RFC 0035):
 
 | Rule | Patterns |
 |------|----------|
@@ -398,7 +458,8 @@ A `deny` rule for the `edit` group protects git's own files (RFC 0035):
 
 Hooks in `.git/hooks` and settings like `core.fsmonitor` or
 `core.hooksPath` in `.git/config` make `git` run commands later, outside
-any permission check. So `edit_file`, `write_file` and redirections
+any permission check. So `edit_file`, `write_file`, `move_file`,
+`delete_file`, `generate_image` and redirections
 (`echo x > .git/config`) may not write there, whatever `allow` rule
 matches; `.git` alone also covers the `.git` file of a submodule or
 worktree, which names the git directory. Reading stays allowed, and `git`
@@ -409,11 +470,14 @@ the user.` `builtin_except` lifts it for a path, e.g.
 
 `ask` rules for `run_command` cover options whose purpose is to run another
 command, so that `allow run_command(find)` (which "always" proposes for
-`find . -name x`) does not allow `find . -exec sh -c '…' ;`:
+`find . -name x`) does not allow `find . -exec sh -c '…' ;`, and the
+options of `find` that write a file the rules do not see (`find . -fprintf
+.git/config …` would get past the `.git` rule and the workspace boundary;
+RFC 0048):
 
 | Command | Patterns |
 |---------|----------|
-| `find` | `find ** -exec`, `find ** -execdir`, `find ** -ok`, `find ** -okdir` |
+| `find` | `find ** -exec`, `find ** -execdir`, `find ** -ok`, `find ** -okdir`, `find ** -fprint*`, `find ** -fls` |
 | `git` | `git ** -c`, `git ** --config-env*`, `git config`, `git ** --upload-pack*`, `git ** --receive-pack*`, `git rebase ** --exec*`, `git rebase ** -x` |
 | `rg` | `rg ** --pre*` |
 | `tar` | `tar ** --to-command*`, `tar ** --use-compress-program*`, `tar ** -I`, `tar ** --checkpoint-action*` |
@@ -484,7 +548,7 @@ repository:
   `[permissions.ask]` and `[permissions.deny]` or detailed `ask` and `deny`
   rules, with `except` and `message`.
 - It may not set a tool key to `allow`, have a `[permissions.allow]` table,
-  add detailed `allow` rules, set `ask_user` to `allow`, or set
+  add detailed `allow` rules, set `ask_user` or `todo` to `allow`, or set
   `extra_dirs` or `builtin_except`. Such a file is rejected with an error
   naming the file and key.
 - Its rules are added to the user file's rules; for a tool key, the stricter
@@ -494,6 +558,10 @@ repository:
 
 An `except` in a project file only narrows that file's own rule; it cannot
 lift a rule of the user file.
+
+Agent files in the workspace follow the same rule: their `allow` rules and
+`allow` tool defaults are left out with a warning (see
+[`agents.md`](agents.md), "Permissions").
 
 ### Who answers
 
@@ -593,7 +661,8 @@ With `enabled = true` (Linux only; on other systems it is a load error),
   stays), and each entry of `hide` (absolute or `~/…`). A directory
   becomes an empty one, a file an empty file; one that does not exist is
   passed over.
-- `network = false` gives the command no network but loopback.
+- `network = false` gives the command no network but loopback, and
+  leaves `fetch_url` out of requests (see [`tools-web.md`](tools-web.md)).
 - The command gets its own PID namespace and session (`--unshare-pid`,
   `--new-session`, so it cannot type into the terminal), and ends with
   `codeagent`'s process.
@@ -630,7 +699,7 @@ after it, and to `codeagent commit`.
 
 ## LSP
 
-Language servers for the `lsp` tool (see [`tools.md`](tools.md), "lsp").
+Language servers for the `lsp` tool (see [`tools-lsp.md`](tools-lsp.md), "lsp").
 In the user file; a project file may only turn them off (see below).
 
 ```toml
@@ -690,7 +759,7 @@ question of its own, because a language server runs code of the project
 (build scripts, macros, plugins), as `cargo build` does:
 
 - `start = "ask"` (the default) asks once per server and session (see
-  [`tools.md`](tools.md), "lsp"). Where no one can answer (`codeagent run`
+  [`tools-lsp.md`](tools-lsp.md), "lsp"). Where no one can answer (`codeagent run`
   without a terminal, `--no-ask`), the tool is not offered.
 - `"allow"` starts servers without asking; `--yes` in `codeagent run` does too.
 - `"deny"` never starts servers; the tool is not offered.
@@ -765,6 +834,55 @@ default_dirs = true
 - `default_dirs = false` searches only `dirs`. With `true`, the workspace's
   own skill directories are searched too, although a project file may not
   have `[skills]`.
+
+## Agents
+
+Where agents are found, and the agent of a new session (see
+[`agents.md`](agents.md)). User file only: a repository may bring agent
+files, but it cannot choose which one runs.
+
+```toml
+[agents]
+# More directories with agents, searched before the default ones. Absolute,
+# or starting with ~/. An agent here wins over one of the same name elsewhere.
+dirs = ["~/ws/team-agents"]
+
+# Search OpenCode's directories, in the home directory and in the
+# workspace. Default: true.
+default_dirs = true
+
+# The agent of a new session. Default: "build".
+default = "build"
+```
+
+- `dirs`: as `skills.dirs`. A directory that does not exist is a warning
+  when agents are listed, not a load error.
+- `default`: an agent name (`agents.md`, "Format"); another text is a load
+  error. A name that is not found is a warning when a session starts, and
+  `build` is used.
+
+## Tools
+
+Settings for tools that need more than permissions. User file only; a
+project file with `[tools]` is a load error, as it cannot name providers
+either.
+
+```toml
+[providers.openai.models.image]
+id   = "gpt-image-1"
+kind = "image"
+
+[tools]
+# The image model of generate_image and /image-gen (RFC 0047). Unset: the
+# tool is not offered.
+image_model = "openai/image"
+```
+
+- `image_model` names a model with `kind = "image"`, as a model reference
+  (the short form works when one provider has the name). An unknown name
+  is a load error (`unknown image model`), and so is a chat model (`is a
+  chat model; set kind = "image" on an image model`).
+- See [`tools-images.md`](tools-images.md).
 
 ## TUI
 
@@ -1010,9 +1128,10 @@ or shown in the TUI.
 |---------------------|----------|---------|
 | `id`                | yes      | Model id the provider's API expects. For `gemini` it is part of the request path, so `/`, `?` and `#` are a load error. |
 | `display_name`      | no       | Name shown in the TUI. Default: the model's config name. |
-| `context_window`    | yes      | Maximum context size in tokens; used for the header gauge and history truncation. |
+| `context_window`    | yes      | Maximum context size in tokens; used for the header gauge and history truncation. Not for an image model. |
 | `max_output_tokens` | no       | Maximum tokens per answer. Default: provider default. |
 | `temperature`       | no       | Sampling temperature. Default: provider default. |
+| `kind`              | no       | `chat` (default) or `image` (RFC 0047). An image model makes images for `generate_image` ([Tools](#tools)); it needs no `context_window`, does not read images, is never a session's model (not in `default_model`, `--model`, `/model`, `commit.model`, `CODEAGENT_MODEL` or the model picker) and is listed by `codeagent models` with `image`. On an `anthropic` provider it is a load error. |
 | `images`            | no       | `true` or `false`: the model reads images in messages (RFC 0034, [`tui-conversation.md`](tui-conversation.md), "Images"). Default `true` for `anthropic` and `gemini`, `false` for `openai-compatible`, where many local models read only text. A message with images to a model without is refused. A model set to `true` that refuses an image gets text notes instead for the rest of the session ([`agent-loop.md`](agent-loop.md), "Errors"). |
 
 ### Model references
@@ -1037,7 +1156,9 @@ It is an error when:
 - an `openai-compatible` provider has no `base_url`;
 - `base_url` does not start with `http://` or `https://`;
 - a provider or model name is empty or contains `/`;
-- a model has no `id` or `context_window`, or a number is out of range:
+- a model has an unknown `kind`, or `kind = "image"` on an `anthropic`
+  provider; `tools.image_model` names no image model;
+- a chat model has no `context_window`, a model no `id`, or a number is out of range:
   `context_window` and `max_output_tokens` at least 1, `timeout_s` 1–86400,
   `max_retries` 0–100, `temperature` 0–2, `tui.max_fps` 1–120, `tui.group_tools_min` 2–100,
   `limits.max_requests` and `limits.max_tool_calls` 1–10000;
@@ -1047,9 +1168,12 @@ It is an error when:
   `[permissions.deny]` is not a tool or group, its value is not a list of
   strings, or a pattern is empty or invalid;
 - a command pattern has unbalanced quotes, or uses `|` in an `allow` rule;
-- a detailed rule has no `action` or `tools`, mixes file tools and
-  `run_command`, has `paths` for `run_command` or `commands` for file tools,
-  or has a `message` with `action = "allow"`;
+- a detailed rule has no `action` or `tools`, mixes file tools,
+  `run_command` and `fetch_url`, has a pattern list that does not fit its
+  tools (`paths` for file tools, `commands` for `run_command`, `hosts` for
+  `fetch_url`), or has a `message` with `action = "allow"`;
+- a host pattern has a scheme, path or port, or `*` other than a leading
+  `*.` of a name;
 - a path pattern ends in `/`;
 - an `extra_dirs` entry is not absolute or `~/`, or has an unknown `access`;
 - `[lsp]` has a server name with other characters than letters, digits,

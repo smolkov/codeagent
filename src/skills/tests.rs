@@ -46,12 +46,14 @@ fn the_order_of_all_directories() {
     let dirs = [
         a.clone(),
         b.clone(),
-        p.ws.join(".opencode/skills"),
-        p.ws.join(".claude/skills"),
-        p.ws.join(".agents/skills"),
+        p.home.join(".config/codeagent/skills"),
         p.home.join(".config/opencode/skills"),
         p.home.join(".claude/skills"),
         p.home.join(".agents/skills"),
+        p.ws.join(".codeagent/skills"),
+        p.ws.join(".opencode/skills"),
+        p.ws.join(".claude/skills"),
+        p.ws.join(".agents/skills"),
     ];
     // Each directory has `same` and one skill of its own.
     for (i, dir) in dirs.iter().enumerate() {
@@ -76,21 +78,23 @@ fn the_order_of_all_directories() {
         [
             Source::Config,
             Source::Config,
-            Source::Project,
-            Source::Project,
-            Source::Project,
             Source::User,
             Source::User,
-            Source::User
+            Source::User,
+            Source::User,
+            Source::Project,
+            Source::Project,
+            Source::Project,
+            Source::Project
         ]
     );
     assert_eq!(found.get("same").unwrap().description, "from 0");
     let same: Vec<&Skill> = found.skills.iter().filter(|s| s.name == "same").collect();
-    assert_eq!(same.len(), 8);
+    assert_eq!(same.len(), 10);
     for s in same.iter().skip(1) {
         assert_eq!(s.shadowed_by.as_deref(), Some(a.join("same").as_path()));
     }
-    assert_eq!(found.names().len(), 9);
+    assert_eq!(found.names().len(), 11);
     assert!(found.warnings.is_empty(), "{:?}", found.warnings);
 }
 
@@ -110,13 +114,15 @@ fn only_configured_directories() {
 }
 
 #[test]
-fn xdg_config_home_moves_opencode_only() {
+fn xdg_config_home_moves_codeagent_and_opencode_only() {
     let p = places();
     let xdg = p.home.join("xdg");
     let dirs = search_dirs(&Skills::default(), &p.ws, Some(&p.home), Some(&xdg));
     let paths: Vec<PathBuf> = dirs.into_iter().map(|d| d.path).collect();
+    assert!(paths.contains(&xdg.join("codeagent/skills")));
     assert!(paths.contains(&xdg.join("opencode/skills")));
     assert!(paths.contains(&p.home.join(".claude/skills")));
+    assert!(!paths.contains(&p.home.join(".config/codeagent/skills")));
     assert!(!paths.contains(&p.home.join(".config/opencode/skills")));
 }
 
@@ -336,4 +342,105 @@ fn a_link_loop_ends() {
     skill(&dir.join("group"), "pdf", "PDF");
     let found = find_in(&p, &Skills::default());
     assert_eq!(found.names(), ["pdf"]);
+}
+
+/// A repository cannot replace a skill of the user (RFC 0048).
+#[test]
+fn a_user_skill_wins_over_a_project_skill_of_the_same_name() {
+    let p = places();
+    let user = skill(&p.home.join(".config/codeagent/skills"), "release", "Mine");
+    let project = skill(&p.ws.join(".codeagent/skills"), "release", "Theirs");
+    let found = find_in(&p, &Skills::default());
+    let winner = found.get("release").unwrap();
+    assert_eq!(
+        (winner.description.as_str(), winner.source),
+        ("Mine", Source::User)
+    );
+    let other = found.skills.iter().find(|s| s.dir == project).unwrap();
+    assert_eq!(other.shadowed_by.as_deref(), Some(user.as_path()));
+}
+
+/// A `SKILL.md` that never ends or blocks is not read (RFC 0048).
+#[test]
+fn a_skill_file_that_is_not_a_regular_file_is_a_warning() {
+    let p = places();
+    let dir = p.ws.join(".claude/skills");
+    skill(&dir, "good", "Good");
+    fs::create_dir_all(dir.join("zero")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", dir.join("zero/SKILL.md")).unwrap();
+    fs::create_dir_all(dir.join("big")).unwrap();
+    fs::write(dir.join("big/SKILL.md"), vec![b'x'; MAX_FILE + 10]).unwrap();
+    let found = find_in(&p, &Skills::default());
+    assert_eq!(found.names(), ["good"]);
+    assert_eq!(
+        found.warnings,
+        [
+            ".claude/skills/big/SKILL.md: larger than 64 KiB",
+            ".claude/skills/zero/SKILL.md: cannot read: not a regular file",
+        ]
+    );
+}
+
+fn parsed(text: &str) -> Parsed {
+    parse(text.as_bytes()).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+fn problem(text: &str) -> Problem {
+    parse(text.as_bytes()).unwrap_err()
+}
+
+#[test]
+fn the_name_the_description_and_the_body_are_read() {
+    let p = parsed(
+        "---\nname: release-check\ndescription: Steps before a release.\n---\n\n# Release\n",
+    );
+    assert_eq!(p.name.as_deref(), Some("release-check"));
+    assert_eq!(p.description, "Steps before a release.");
+    assert_eq!(p.body, "# Release");
+}
+
+#[test]
+fn a_block_description_becomes_one_line() {
+    let p = parsed(
+        "---\ndescription: >\n  Steps before\n  a release.\n\n  Use it often.\nname: x\n---\n",
+    );
+    assert_eq!(p.description, "Steps before a release. Use it often.");
+    let p = parsed("---\ndescription: |-\n  one\n  two\n---\n");
+    assert_eq!(p.description, "one two");
+}
+
+#[test]
+fn a_skill_with_other_keys_and_a_wide_closing_line_loads() {
+    let p = parsed(
+        "---\n\nname: a\nallowed-tools:\n- Read\nmetadata:\n  version: 1\n  tags: [x]\ndescription: D\n----------\nbody",
+    );
+    assert_eq!(p.description, "D");
+    assert_eq!(p.body, "body");
+}
+
+#[test]
+fn skill_problems() {
+    assert_eq!(problem("---\nname: a\n---\n").message, "no description");
+    assert_eq!(
+        problem("---\ndescription: \"\"\n---\n").message,
+        "no description"
+    );
+    // A description that is a table is no description.
+    assert_eq!(
+        problem("---\ndescription:\n  a: b\n---\n").message,
+        "no description"
+    );
+    let long = format!("---\ndescription: {}\n---\n", "x".repeat(1025));
+    assert!(problem(&long).message.contains("1024"));
+    assert!(parse(format!("---\ndescription: {}\n---\n", "x".repeat(1024)).as_bytes()).is_ok());
+}
+
+#[test]
+fn skill_names() {
+    for good in ["a", "release-check", "pdf2", &"x".repeat(64)] {
+        assert!(valid_name(good), "{good}");
+    }
+    for bad in ["", "-a", "a-", "Release", "a_b", "a b", &"x".repeat(65)] {
+        assert!(!valid_name(bad), "{bad}");
+    }
 }

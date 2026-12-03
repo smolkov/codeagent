@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::io::{self, Write};
 
-use crate::agent::{Closed, Question, SessionEvent};
 use crate::client::{Client, Connect, unexpected};
 use crate::error::{Error, Result};
+use crate::events::{Closed, Question, SessionEvent};
 use crate::output::note;
 use crate::protocol::{Notice, Payload, Request, ServerMessage, SessionInfo};
 use crate::runtime::current_thread;

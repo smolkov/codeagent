@@ -22,13 +22,13 @@ use super::keys::Focus;
 use super::prompt::Mode;
 use super::style::Look;
 use super::{check_terminal, exit_line, exit_result, first_session, parse_offset, save, view};
-use crate::agent::{
+use crate::config::{ModelRef, SavedDefault, Tool};
+use crate::error::Error;
+use crate::events::{
     Answer, CallInfo, CallResult, CallState, Closed, EndReason, LIMIT_CHOICES, Limit,
     PERMISSION_CHOICES, Permission, Question, QuestionKind, SessionEvent, SessionRef, State,
     ToolCallEvent, TurnEnd, TurnInfo,
 };
-use crate::config::{ModelRef, SavedDefault, Tool};
-use crate::error::Error;
 use crate::permissions::Reason;
 use crate::protocol::{
     DefaultFrom, ModelInfo, Notice, Payload, Request, ServerMessage, SessionInfo, TokenTotals,
@@ -94,6 +94,8 @@ fn info() -> SessionInfo {
         question: None,
         usage: Default::default(),
         tmp: None,
+        running: None,
+        agent: "build".into(),
     }
 }
 
@@ -331,6 +333,7 @@ use crate::config::edit::Setting;
 // The topics, one module each; their helpers are shared through these
 // imports (see `AGENTS.md`, keep test files small).
 mod activity;
+mod agents;
 mod boxes;
 mod calls;
 mod clicks;
@@ -344,9 +347,12 @@ mod prompts;
 mod sessions;
 mod settings;
 mod status;
+mod tasks;
 
 #[allow(unused_imports)]
 use activity::*;
+#[allow(unused_imports)]
+use agents::*;
 #[allow(unused_imports)]
 use boxes::*;
 #[allow(unused_imports)]

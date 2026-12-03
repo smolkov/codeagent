@@ -441,6 +441,13 @@ impl Lexer<'_> {
                 '$' => self.dollar(script, &mut word)?,
                 '`' if self.ends.last() == Some(&'`') => break,
                 '`' => self.backtick(script, &mut word)?,
+                '{' if self.brace_ahead() => {
+                    // Brace expansion (bash): one word may become several.
+                    self.bump();
+                    word.text.push('{');
+                    word.dynamic = true;
+                    word.lead_var = None;
+                }
                 c => {
                     self.bump();
                     word.text.push(c);
@@ -448,6 +455,31 @@ impl Lexer<'_> {
             }
         }
         Ok(word)
+    }
+
+    /// An unquoted `{` here starts a brace expansion (`{a,b}`, `{1..3}`):
+    /// a list or a range up to its `}`, within the word.
+    fn brace_ahead(&self) -> bool {
+        let mut level = 0usize;
+        let mut list = false;
+        let mut prev = '\0';
+        for &(_, c) in self.chars.get(self.pos..).unwrap_or(&[]) {
+            match c {
+                '{' => level += 1,
+                '}' => {
+                    level = level.saturating_sub(1);
+                    if level == 0 {
+                        return list;
+                    }
+                }
+                ',' if level == 1 => list = true,
+                '.' if level == 1 && prev == '.' => list = true,
+                c if c.is_whitespace() || ";&|()<>".contains(c) => return false,
+                _ => {}
+            }
+            prev = c;
+        }
+        false
     }
 
     /// `$…` at the current position.
@@ -707,6 +739,13 @@ mod tests {
             ("echo ${A:-b}", &[&["echo", "$"]]),
             ("ls # comment; rm x", &[&["ls"]]),
             ("echo a\\\nb", &[&["echo", "ab"]]),
+            // Brace expansion is only known when the shell runs; `{}` and
+            // a group are not one.
+            ("echo {a,b} {1..3}", &[&["echo", "${a,b}", "${1..3}"]]),
+            (
+                "find . -exec rm {} ;",
+                &[&["find", ".", "-exec", "rm", "{}"]],
+            ),
         ];
         for (src, expected) in cases {
             assert_eq!(parts(src), v(expected), "{src}");

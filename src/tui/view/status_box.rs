@@ -181,8 +181,28 @@ fn keys(app: &App) -> Line<'static> {
         format!(
             "Tab session {rule} 7 3 a range {rule} R count again {rule} Up Down scroll {rule} Esc close"
         )
+    } else if let Some((id, command)) = app.status_box.as_ref().and_then(|b| b.confirm.as_ref()) {
+        // What stopping means, until the answer.
+        let command = fit(command, 40, look.symbols.more);
+        return Line::styled(
+            format!("stop {id} ({command})? y yes {rule} any other key no"),
+            look.styles.warning,
+        );
     } else {
-        format!("Tab global {rule} Up Down PgUp PgDn scroll {rule} Esc close")
+        let open = app.status_box.as_ref();
+        let notice = open
+            .and_then(|b| b.notice.clone())
+            .map(|n| format!("{n} {rule} "))
+            .unwrap_or_default();
+        let running = open.and_then(|b| b.status.as_ref()).map_or(0, |s| {
+            s.background.iter().filter(|j| j.end.is_none()).count()
+        });
+        let stop = match running {
+            0 => String::new(),
+            1 => format!(" {rule} 1 stop"),
+            n => format!(" {rule} 1–{n} stop"),
+        };
+        format!("{notice}Tab global {rule} Up Down PgUp PgDn scroll{stop} {rule} Esc close")
     };
     Line::styled(text, look.styles.dim)
 }

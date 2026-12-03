@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::agent::{Answer, CallState, Closed, EndReason, SessionEvent, State};
+use crate::events::{Answer, CallState, Closed, EndReason, SessionEvent, State};
 
 use super::{ModelInfo, SessionInfo, Status, TokenTotals};
 
@@ -144,6 +144,18 @@ pub struct Stats {
     /// results (RFC 0030), counted by their placeholders.
     #[serde(default)]
     pub secrets_hidden: u64,
+    /// Images made, by image model (RFC 0047); a log of an older
+    /// `codeagent` has none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, ImageCounts>,
+}
+
+/// What one image model made (RFC 0047).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageCounts {
+    pub images: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
 }
 
 impl Stats {
@@ -177,6 +189,17 @@ impl Stats {
                     turn.requests += 1;
                     turn.counted += 1;
                 }
+            }
+            SessionEvent::ImagesMade {
+                model,
+                images,
+                input_tokens,
+                output_tokens,
+            } => {
+                let counts = self.images.entry(model.clone()).or_default();
+                counts.images = counts.images.saturating_add(*images);
+                counts.input_tokens = counts.input_tokens.saturating_add(*input_tokens);
+                counts.output_tokens = counts.output_tokens.saturating_add(*output_tokens);
             }
             SessionEvent::Retry { .. } => self.retries += 1,
             SessionEvent::Error { .. } => self.errors += 1,
@@ -368,6 +391,9 @@ pub struct SessionStatus {
     /// `None` when the configuration cannot be read for the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<LimitsInfo>,
+    /// Background commands of a running session (RFC 0046).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background: Vec<crate::tools::jobs::JobInfo>,
     /// The server's clock, in milliseconds since 1970, for durations.
     pub now: u64,
     pub server: Status,
@@ -458,6 +484,13 @@ pub struct ModelTotals {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Images it made (RFC 0047); none from an older server.
+    #[serde(default, skip_serializing_if = "no_images")]
+    pub images: u64,
+}
+
+fn no_images(n: &u64) -> bool {
+    *n == 0
 }
 
 impl ModelTotals {
@@ -507,7 +540,7 @@ pub struct GlobalStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{ToolCallEvent, TurnEnd};
+    use crate::events::{ToolCallEvent, TurnEnd};
     use serde_json::Value;
 
     fn state(state: State) -> SessionEvent {

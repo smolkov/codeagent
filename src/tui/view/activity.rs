@@ -118,7 +118,13 @@ fn tool_text(call: &ToolCall) -> String {
         "write_file" => "Writing",
         "list_files" => "Listing",
         "search_files" => "Searching",
+        "move_file" => "Moving",
+        "delete_file" => "Deleting",
+        "fetch_url" => "Fetching",
+        "generate_image" => "Drawing",
+        "command_output" => "Reading the output of",
         "ask_user" => "Asking",
+        "todo" => return "Updating tasks".to_owned(),
         _ => {
             return if argument.is_empty() {
                 format!("Running {}", call.name)

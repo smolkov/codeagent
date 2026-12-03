@@ -28,6 +28,10 @@ pub struct New {
     /// them.
     #[arg(long = "skill", value_name = "NAME")]
     pub skills: Vec<String>,
+    /// The agent of the session. Default: `agents.default`.
+    /// `codeagent agents` lists them.
+    #[arg(long, value_name = "NAME", add = ArgValueCompleter::new(complete::agents))]
+    pub agent: Option<String>,
     /// Workspace. Default: the current directory.
     #[arg(value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
@@ -49,6 +53,7 @@ impl Execute for New {
             self.model.clone(),
             self.dir.as_deref(),
             self.skills.clone(),
+            self.agent.clone(),
         )?;
         if self.resume {
             return tui::run(

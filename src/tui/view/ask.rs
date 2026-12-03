@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use crate::agent::{AskUser, QuestionKind};
+use crate::events::{AskUser, QuestionKind};
 use crate::tui::app::App;
 use crate::tui::ask::Ask;
 use crate::tui::markdown;

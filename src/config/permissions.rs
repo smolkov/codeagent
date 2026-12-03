@@ -12,7 +12,7 @@ use toml::Spanned;
 
 use super::errors::{ConfigError, FileCtx};
 use super::file::{DetailedRuleFile, PermissionsFile, RuleTable};
-use crate::permissions::{CommandPattern, PathPattern};
+use crate::permissions::{CommandPattern, HostPattern, PathPattern};
 
 /// What happens with a tool call. Ordered from loose to strict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
@@ -51,10 +51,18 @@ pub enum Tool {
     RunCommand,
     /// Questions to a language server (RFC 0019).
     Lsp,
+    /// Renaming a file or directory (RFC 0046).
+    MoveFile,
+    /// Removing a file or directory (RFC 0046).
+    DeleteFile,
+    /// Reading a web page (RFC 0046).
+    FetchUrl,
+    /// Making an image with the image model (RFC 0047).
+    GenerateImage,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 7] = [
+    pub const ALL: [Tool; 11] = [
         Tool::ReadFile,
         Tool::ListFiles,
         Tool::SearchFiles,
@@ -62,6 +70,10 @@ impl Tool {
         Tool::WriteFile,
         Tool::RunCommand,
         Tool::Lsp,
+        Tool::MoveFile,
+        Tool::DeleteFile,
+        Tool::FetchUrl,
+        Tool::GenerateImage,
     ];
 
     pub fn name(self) -> &'static str {
@@ -73,6 +85,10 @@ impl Tool {
             Tool::WriteFile => "write_file",
             Tool::RunCommand => "run_command",
             Tool::Lsp => "lsp",
+            Tool::MoveFile => "move_file",
+            Tool::DeleteFile => "delete_file",
+            Tool::FetchUrl => "fetch_url",
+            Tool::GenerateImage => "generate_image",
         }
     }
 
@@ -87,6 +103,10 @@ impl Tool {
             Tool::WriteFile => "write",
             Tool::RunCommand => "run",
             Tool::Lsp => "lsp",
+            Tool::MoveFile => "move",
+            Tool::DeleteFile => "delete",
+            Tool::FetchUrl => "fetch",
+            Tool::GenerateImage => "image",
         }
     }
 
@@ -98,18 +118,32 @@ impl Tool {
     pub fn default_action(self) -> Action {
         match self {
             Tool::ReadFile | Tool::ListFiles | Tool::SearchFiles | Tool::Lsp => Action::Allow,
-            Tool::EditFile | Tool::WriteFile | Tool::RunCommand => Action::Ask,
+            Tool::EditFile
+            | Tool::WriteFile
+            | Tool::RunCommand
+            | Tool::MoveFile
+            | Tool::DeleteFile
+            | Tool::FetchUrl
+            // Each image costs money (RFC 0047).
+            | Tool::GenerateImage => Action::Ask,
         }
     }
 
     /// Tools whose patterns are paths.
     pub fn is_file_tool(self) -> bool {
-        self != Tool::RunCommand
+        !matches!(self, Tool::RunCommand | Tool::FetchUrl)
     }
 
     /// Tools that change files.
     pub fn writes(self) -> bool {
-        matches!(self, Tool::EditFile | Tool::WriteFile)
+        matches!(
+            self,
+            Tool::EditFile
+                | Tool::WriteFile
+                | Tool::MoveFile
+                | Tool::DeleteFile
+                | Tool::GenerateImage
+        )
     }
 }
 
@@ -134,7 +168,7 @@ impl fmt::Display for Tool {
 }
 
 /// Tool groups usable in rules.
-pub const GROUPS: [(&str, &[Tool]); 2] = [
+pub const GROUPS: [(&str, &[Tool]); 3] = [
     (
         "read",
         &[
@@ -144,7 +178,16 @@ pub const GROUPS: [(&str, &[Tool]); 2] = [
             Tool::Lsp,
         ],
     ),
-    ("edit", &[Tool::EditFile, Tool::WriteFile]),
+    (
+        "edit",
+        &[
+            Tool::EditFile,
+            Tool::WriteFile,
+            Tool::MoveFile,
+            Tool::DeleteFile,
+        ],
+    ),
+    ("web", &[Tool::FetchUrl]),
 ];
 
 /// The tools a rule names: a tool or a group.
@@ -158,9 +201,9 @@ pub fn tools_named(name: &str) -> Option<Vec<Tool>> {
         .map(|(_, tools)| tools.to_vec())
 }
 
-fn unknown_tool(name: &str) -> String {
+pub(crate) fn unknown_tool(name: &str) -> String {
     format!(
-        "unknown tool or group `{name}`; tools are {}; groups are read, edit",
+        "unknown tool or group `{name}`; tools are {}; groups are read, edit, web",
         Tool::ALL.map(Tool::name).join(", ")
     )
 }
@@ -175,6 +218,13 @@ pub enum Source {
     Session,
     /// The rules for secret files that `codeagent` ships (see [`builtin_rules`]).
     BuiltIn,
+    /// The agent of the session (RFC 0036); `file` is `None` for a
+    /// built-in agent.
+    Agent {
+        name: String,
+        file: Option<PathBuf>,
+        line: Option<usize>,
+    },
 }
 
 impl fmt::Display for Source {
@@ -183,6 +233,17 @@ impl fmt::Display for Source {
         match self {
             Source::Session => f.write_str("session"),
             Source::BuiltIn => f.write_str("built-in"),
+            Source::Agent { name, file, line } => {
+                write!(f, "agent {name}")?;
+                if let Some(file) = file {
+                    let file = file.file_name().map(|n| n.to_string_lossy());
+                    write!(f, ", {}", file.unwrap_or_default())?;
+                    if let Some(line) = line {
+                        write!(f, ":{line}")?;
+                    }
+                }
+                Ok(())
+            }
             Source::File { path, line } => {
                 let name = path.file_name().map(|n| n.to_string_lossy());
                 let in_codeagent = path
@@ -207,6 +268,34 @@ impl fmt::Display for Source {
 pub enum Pattern {
     Path(PathPattern),
     Command(CommandPattern),
+    /// A host of `fetch_url` (RFC 0046).
+    Host(HostPattern),
+}
+
+/// Which patterns the tools of a rule take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternKind {
+    Path,
+    Command,
+    Host,
+}
+
+impl PatternKind {
+    /// The kind for the tools of one rule; tools of different kinds in one
+    /// rule are an error.
+    pub fn of(tools: &[Tool]) -> Result<PatternKind, String> {
+        let kind = |t: &Tool| match t {
+            Tool::RunCommand => PatternKind::Command,
+            Tool::FetchUrl => PatternKind::Host,
+            _ => PatternKind::Path,
+        };
+        let first = tools.first().map_or(PatternKind::Path, kind);
+        if tools.iter().all(|t| kind(t) == first) {
+            Ok(first)
+        } else {
+            Err("tools mixes file tools, run_command and fetch_url; use one rule for each".into())
+        }
+    }
 }
 
 impl Pattern {
@@ -214,14 +303,15 @@ impl Pattern {
         match self {
             Pattern::Path(p) => p.text(),
             Pattern::Command(p) => p.text(),
+            Pattern::Host(p) => p.text(),
         }
     }
 
-    fn parse(text: &str, commands: bool, home: Option<&Path>) -> Result<Pattern, String> {
-        if commands {
-            CommandPattern::parse(text).map(Pattern::Command)
-        } else {
-            PathPattern::parse(text, home).map(Pattern::Path)
+    fn parse(text: &str, kind: PatternKind, home: Option<&Path>) -> Result<Pattern, String> {
+        match kind {
+            PatternKind::Command => CommandPattern::parse(text).map(Pattern::Command),
+            PatternKind::Path => PathPattern::parse(text, home).map(Pattern::Path),
+            PatternKind::Host => HostPattern::parse(text).map(Pattern::Host),
         }
     }
 }
@@ -230,7 +320,9 @@ impl PartialEq for Pattern {
     fn eq(&self, other: &Pattern) -> bool {
         matches!(
             (self, other),
-            (Pattern::Path(_), Pattern::Path(_)) | (Pattern::Command(_), Pattern::Command(_))
+            (Pattern::Path(_), Pattern::Path(_))
+                | (Pattern::Command(_), Pattern::Command(_))
+                | (Pattern::Host(_), Pattern::Host(_))
         ) && self.text() == other.text()
     }
 }
@@ -266,11 +358,11 @@ impl Rule {
         };
         let tools =
             tools_named(name).ok_or_else(|| format!("rule `{text}`: {}", unknown_tool(name)))?;
-        let commands = tools == [Tool::RunCommand];
+        let kind = PatternKind::of(&tools).map_err(|e| format!("rule `{text}`: {e}"))?;
         let patterns = match pattern {
             Some(p) => {
                 let pattern =
-                    Pattern::parse(p, commands, home).map_err(|e| format!("rule `{text}`: {e}"))?;
+                    Pattern::parse(p, kind, home).map_err(|e| format!("rule `{text}`: {e}"))?;
                 if let Pattern::Command(c) = &pattern
                     && c.is_pipeline()
                 {
@@ -290,6 +382,44 @@ impl Rule {
             except: Vec::new(),
             message: None,
             source: Source::Session,
+        })
+    }
+
+    /// A rule of `action` for a tool or group, from the text of its
+    /// pattern; `None` is every call. Checked as the rules of the config
+    /// file are: `|` only in `deny` and `ask` rules.
+    pub fn from_text(
+        action: Action,
+        name: &str,
+        pattern: Option<&str>,
+        source: Source,
+        home: Option<&Path>,
+    ) -> Result<Rule, String> {
+        let tools = tools_named(name).ok_or_else(|| unknown_tool(name))?;
+        let kind = PatternKind::of(&tools)?;
+        let patterns = match pattern {
+            Some(text) => {
+                let pattern = Pattern::parse(text, kind, home)?;
+                if action == Action::Allow
+                    && let Pattern::Command(c) = &pattern
+                    && c.is_pipeline()
+                {
+                    return Err(format!(
+                        "pattern `{text}`: `|` is only allowed in deny and ask rules"
+                    ));
+                }
+                vec![pattern]
+            }
+            None => Vec::new(),
+        };
+        Ok(Rule {
+            action,
+            tools,
+            label: name.to_owned(),
+            patterns,
+            except: Vec::new(),
+            message: None,
+            source,
         })
     }
 
@@ -329,6 +459,9 @@ pub struct ExtraDir {
 pub struct Permissions {
     /// Tool keys set in a file; other tools use their default action.
     tools: Vec<(Tool, Action)>,
+    /// Tool keys of the project file: an agent's tool default cannot be
+    /// looser than these (RFC 0036).
+    project_tools: Vec<(Tool, Action)>,
     /// The rules of the user and project files, in order.
     pub rules: Vec<Rule>,
     /// The built-in rules, after `builtin_except`; checked with the others.
@@ -336,6 +469,8 @@ pub struct Permissions {
     pub extra_dirs: Vec<ExtraDir>,
     /// `ask_user = "deny"`: the model may not ask the user questions.
     pub ask_user_denied: bool,
+    /// `todo = "deny"`: the model gets no task list (RFC 0046).
+    pub todo_denied: bool,
 }
 
 impl Permissions {
@@ -352,6 +487,36 @@ impl Permissions {
             Some(entry) => entry.1 = action,
             None => self.tools.push((tool, action)),
         }
+    }
+
+    /// These permissions while an agent runs (RFC 0036): its rules added,
+    /// checked with the others; its tool defaults replace the files' when
+    /// it is `trusted`, but a project file's stricter default still wins.
+    /// An agent that is not trusted only makes a default stricter.
+    pub fn with_agent(
+        &self,
+        defaults: &[(Tool, Action)],
+        rules: Vec<Rule>,
+        trusted: bool,
+    ) -> Permissions {
+        let mut out = self.clone();
+        for (tool, action) in defaults {
+            let action = if trusted {
+                let project = self
+                    .project_tools
+                    .iter()
+                    .filter(|(t, _)| t == tool)
+                    .map(|(_, a)| *a)
+                    .max()
+                    .unwrap_or(Action::Allow);
+                (*action).max(project)
+            } else {
+                self.action(*tool).max(*action)
+            };
+            out.set(*tool, action);
+        }
+        out.rules.extend(rules);
+        out
     }
 
     /// From the user file.
@@ -371,7 +536,10 @@ impl Permissions {
                 perms.set(tool, *value.get_ref());
             }
         }
-        perms.ask_user_denied = ask_user_key(ctx, &file, errors) == Some(Action::Deny);
+        perms.ask_user_denied =
+            switch_key(ctx, "ask_user", file.ask_user.as_ref(), errors) == Some(Action::Deny);
+        perms.todo_denied =
+            switch_key(ctx, "todo", file.todo.as_ref(), errors) == Some(Action::Deny);
         let loader = Loader { ctx, home };
         for (action, table) in action_tables(&file) {
             perms.rules.extend(loader.table(action, table, errors));
@@ -432,16 +600,26 @@ impl Permissions {
                 ));
             } else {
                 self.set(tool, self.action(tool).max(action));
+                self.project_tools.push((tool, action));
             }
         }
-        match ask_user_key(ctx, &file, errors) {
-            Some(Action::Deny) => self.ask_user_denied = true,
-            Some(_) => errors.push(ctx.error(
-                file.ask_user.as_ref().map(Spanned::span),
-                Some("permissions.ask_user".into()),
-                "a project file may not set ask_user to allow",
-            )),
-            None => {}
+        for (name, value, denied) in [
+            (
+                "ask_user",
+                file.ask_user.as_ref(),
+                &mut self.ask_user_denied,
+            ),
+            ("todo", file.todo.as_ref(), &mut self.todo_denied),
+        ] {
+            match switch_key(ctx, name, value, errors) {
+                Some(Action::Deny) => *denied = true,
+                Some(_) => errors.push(ctx.error(
+                    value.map(Spanned::span),
+                    Some(format!("permissions.{name}")),
+                    format!("a project file may not set {name} to allow"),
+                )),
+                None => {}
+            }
         }
         if let Some(allow) = &file.allow {
             errors.push(ctx.error(
@@ -484,19 +662,21 @@ impl Permissions {
     }
 }
 
-/// The `ask_user` key: `allow` or `deny`; `ask` is an error.
-fn ask_user_key(
+/// A key that turns a tool on or off (`ask_user`, `todo`): `allow` or
+/// `deny`; `ask` is an error.
+fn switch_key(
     ctx: FileCtx<'_>,
-    file: &PermissionsFile,
+    name: &str,
+    value: Option<&Spanned<Action>>,
     errors: &mut Vec<ConfigError>,
 ) -> Option<Action> {
-    let value = file.ask_user.as_ref()?;
+    let value = value?;
     let action = *value.get_ref();
     if action == Action::Ask {
         errors.push(ctx.error(
             Some(value.span()),
-            Some("permissions.ask_user".into()),
-            "ask_user is allow or deny; asking to ask is not possible",
+            Some(format!("permissions.{name}")),
+            format!("{name} is allow or deny; it is not checked per call"),
         ));
         return None;
     }
@@ -515,7 +695,8 @@ const GIT_MESSAGE: &str = "files in .git change how git runs; use git commands i
 /// The message of the built-in asks for command options.
 const OPTION_MESSAGE: &str = "this option runs another command";
 
-/// Options of common commands that run another command (RFC 0035): an
+/// Options of common commands that run another command (RFC 0035), or
+/// that write a file the rules do not see (`find -fprint`, RFC 0048): an
 /// `allow` rule for the command does not allow them.
 const COMMAND_OPTIONS: [&[&str]; 6] = [
     &[
@@ -523,6 +704,8 @@ const COMMAND_OPTIONS: [&[&str]; 6] = [
         "find ** -execdir",
         "find ** -ok",
         "find ** -okdir",
+        "find ** -fprint*",
+        "find ** -fls",
     ],
     &[
         "git ** -c",
@@ -569,7 +752,12 @@ pub fn builtin_rules_except(extra: Vec<Pattern>, lifted: &[String]) -> Vec<Rule>
     };
     rules.push(Rule {
         action: Action::Deny,
-        tools: tools_named("edit").unwrap_or_default(),
+        // `generate_image` is in no group but writes files too (RFC 0047).
+        tools: tools_named("edit")
+            .unwrap_or_default()
+            .into_iter()
+            .chain([Tool::GenerateImage])
+            .collect(),
         label: "edit".to_owned(),
         patterns: parse_path(&[".git", ".git/**", "**/.git/**"]),
         except: extra,
@@ -662,7 +850,7 @@ pub(crate) fn parse_for_test(text: &str, home: Option<&Path>) -> Permissions {
     perms
 }
 
-fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 7] {
+fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 11] {
     [
         (Tool::ReadFile, &file.read_file),
         (Tool::ListFiles, &file.list_files),
@@ -671,6 +859,10 @@ fn tool_keys(file: &PermissionsFile) -> [(Tool, &Option<Spanned<Action>>); 7] {
         (Tool::WriteFile, &file.write_file),
         (Tool::RunCommand, &file.run_command),
         (Tool::Lsp, &file.lsp),
+        (Tool::MoveFile, &file.move_file),
+        (Tool::DeleteFile, &file.delete_file),
+        (Tool::FetchUrl, &file.fetch_url),
+        (Tool::GenerateImage, &file.generate_image),
     ]
 }
 
@@ -715,9 +907,9 @@ impl Loader<'_> {
                 errors.push(self.error(patterns.span(), key, unknown_tool(name)));
                 continue;
             };
-            let commands = tools == [Tool::RunCommand];
+            let kind = PatternKind::of(&tools).unwrap_or(PatternKind::Path);
             for text in patterns.get_ref() {
-                match self.pattern(text.get_ref(), commands, action) {
+                match self.pattern(text.get_ref(), kind, action) {
                     Ok(pattern) => rules.push(Rule {
                         action,
                         tools: tools.clone(),
@@ -734,8 +926,8 @@ impl Loader<'_> {
         rules
     }
 
-    fn pattern(&self, text: &str, commands: bool, action: Action) -> Result<Pattern, String> {
-        let pattern = Pattern::parse(text, commands, self.home)?;
+    fn pattern(&self, text: &str, kind: PatternKind, action: Action) -> Result<Pattern, String> {
+        let pattern = Pattern::parse(text, kind, self.home)?;
         if action == Action::Allow
             && let Pattern::Command(c) = &pattern
             && c.is_pipeline()
@@ -785,32 +977,39 @@ impl Loader<'_> {
             }
             _ => errors.push(self.error(span.clone(), key.clone(), "missing tools".into())),
         }
-        let commands = tools.contains(&Tool::RunCommand);
-        if commands && tools.len() > 1 {
-            errors.push(self.error(
-                span.clone(),
-                key.clone(),
-                "tools mixes file tools and run_command; use one rule for each".into(),
-            ));
-        }
-        if let Some(paths) = &rule.paths
-            && commands
-        {
-            errors.push(self.error(
-                paths.span(),
-                key.clone(),
-                "`paths` is for file tools; use `commands` for run_command".into(),
-            ));
-        }
-        if let Some(list) = &rule.commands
-            && !commands
-            && !tools.is_empty()
-        {
-            errors.push(self.error(
-                list.span(),
-                key.clone(),
-                "`commands` is for run_command; use `paths` for file tools".into(),
-            ));
+        let kind = match PatternKind::of(&tools) {
+            Ok(kind) => kind,
+            Err(message) => {
+                errors.push(self.error(span.clone(), key.clone(), message));
+                if tools.contains(&Tool::RunCommand) {
+                    PatternKind::Command
+                } else {
+                    PatternKind::Host
+                }
+            }
+        };
+        // Each kind has its own list; the others are errors.
+        let lists = [
+            (PatternKind::Path, &rule.paths, "paths"),
+            (PatternKind::Command, &rule.commands, "commands"),
+            (PatternKind::Host, &rule.hosts, "hosts"),
+        ];
+        let wanted = match kind {
+            PatternKind::Path => "`paths` for file tools",
+            PatternKind::Command => "`commands` for run_command",
+            PatternKind::Host => "`hosts` for fetch_url",
+        };
+        for (list_kind, list, name) in &lists {
+            if let Some(list) = list
+                && *list_kind != kind
+                && !tools.is_empty()
+            {
+                errors.push(self.error(
+                    list.span(),
+                    key.clone(),
+                    format!("`{name}` does not fit these tools; use {wanted}"),
+                ));
+            }
         }
         if let (Some(message), Some(Action::Allow)) = (&rule.message, action) {
             errors.push(self.error(
@@ -819,10 +1018,10 @@ impl Loader<'_> {
                 "`message` is not allowed with action = \"allow\"".into(),
             ));
         }
-        let given = if commands {
-            &rule.commands
-        } else {
-            &rule.paths
+        let given = match kind {
+            PatternKind::Path => &rule.paths,
+            PatternKind::Command => &rule.commands,
+            PatternKind::Host => &rule.hosts,
         };
         let mut patterns = Vec::new();
         let mut except = Vec::new();
@@ -836,7 +1035,7 @@ impl Loader<'_> {
             } else {
                 action.unwrap_or(Action::Deny)
             };
-            match self.pattern(text.get_ref(), commands, checked_action) {
+            match self.pattern(text.get_ref(), kind, checked_action) {
                 Ok(p) if is_except => except.push(p),
                 Ok(p) => patterns.push(p),
                 Err(message) => errors.push(self.error(text.span(), key.clone(), message)),
@@ -919,7 +1118,10 @@ mod tests {
         let labels: Vec<&str> = Tool::ALL.iter().map(|t| t.label()).collect();
         assert_eq!(
             labels,
-            ["read", "ls", "search", "edit", "write", "run", "lsp"]
+            [
+                "read", "ls", "search", "edit", "write", "run", "lsp", "move", "delete", "fetch",
+                "image"
+            ]
         );
         let mut unique = labels.clone();
         unique.sort_unstable();
@@ -937,7 +1139,15 @@ mod tests {
         assert_eq!(rule.to_string(), "allow run_command(cargo test)");
         assert_eq!(rule.source, Source::Session);
         let rule = Rule::parse_session("allow edit(src/**)", None).unwrap();
-        assert_eq!(rule.tools, [Tool::EditFile, Tool::WriteFile]);
+        assert_eq!(
+            rule.tools,
+            [
+                Tool::EditFile,
+                Tool::WriteFile,
+                Tool::MoveFile,
+                Tool::DeleteFile
+            ]
+        );
         assert_eq!(rule.notation(), "edit(src/**)");
         assert_eq!(Rule::parse_session("read_file", None).unwrap().patterns, []);
         let e = Rule::parse_session("run_command(x", None).unwrap_err();
@@ -962,6 +1172,18 @@ mod tests {
         };
         assert_eq!(project.to_string(), ".codeagent/config.toml:3");
         assert_eq!(Source::Session.to_string(), "session");
+        let agent = Source::Agent {
+            name: "analyst".into(),
+            file: Some(PathBuf::from("/ws/.opencode/agents/analyst.md")),
+            line: Some(9),
+        };
+        assert_eq!(agent.to_string(), "agent analyst, analyst.md:9");
+        let plan = Source::Agent {
+            name: "plan".into(),
+            file: None,
+            line: None,
+        };
+        assert_eq!(plan.to_string(), "agent plan");
     }
 
     #[test]
@@ -980,7 +1202,12 @@ mod tests {
     fn groups() {
         assert_eq!(
             tools_named("edit").unwrap(),
-            [Tool::EditFile, Tool::WriteFile]
+            [
+                Tool::EditFile,
+                Tool::WriteFile,
+                Tool::MoveFile,
+                Tool::DeleteFile
+            ]
         );
         assert_eq!(
             tools_named("read").unwrap(),

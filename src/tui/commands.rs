@@ -91,6 +91,13 @@ pub const COMMANDS: &[Command] = &[
         ),
         "[NAME]",
     ),
+    Command {
+        alias: Some("agents"),
+        ..optional(
+            command("agent", "Choose the session's agent; with a name, set it"),
+            "[NAME]",
+        )
+    },
     command("settings", "Change the TUI settings and save them"),
     optional(
         command("theme", "Choose the colour theme, saved as the default"),
@@ -112,6 +119,13 @@ pub const COMMANDS: &[Command] = &[
     required(
         command("image", "Add an image file to the message (or Ctrl-V)"),
         "PATH",
+    ),
+    required(
+        command(
+            "image-gen",
+            "Make an image with the image model, without the chat model",
+        ),
+        "PATH PROMPT",
     ),
     Command {
         alias: Some("quit"),
@@ -152,7 +166,9 @@ pub fn search_text(text: &str) -> Option<&str> {
 }
 
 /// The commands whose argument the list completes.
-pub const COMPLETED: &[&str] = &["attach", "model", "skills", "stats", "status", "theme"];
+pub const COMPLETED: &[&str] = &[
+    "agent", "agents", "attach", "model", "skills", "stats", "status", "theme",
+];
 
 /// A value the argument list offers: what goes in the input, and a hint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,7 +251,15 @@ mod tests {
         // `model` starts with it; the others only contain it.
         assert_eq!(
             names("m"),
-            ["model", "permissions", "rename", "theme", "commit", "image"]
+            [
+                "model",
+                "permissions",
+                "rename",
+                "theme",
+                "commit",
+                "image",
+                "image-gen"
+            ]
         );
         // Each group keeps the table order.
         assert_eq!(
@@ -248,10 +272,12 @@ mod tests {
                 "sessions",
                 "new",
                 "rename",
+                "agent",
                 "settings",
                 "theme",
                 "kill",
                 "image",
+                "image-gen",
                 "detach"
             ]
         );
