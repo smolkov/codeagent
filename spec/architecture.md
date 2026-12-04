@@ -126,9 +126,10 @@ codeagent/
 │   │   ├── pool.rs             servers by name and root; idle stop, crashes
 │   │   ├── fake.rs             a language server in the process, for tests
 │   │   └── tests.rs
+│   ├── git.rs                  the safe git runner; the git state of a workspace (RFC 0050)
 │   ├── commit/                 commit messages (commit.md)
 │   │   ├── mod.rs              prepare, request, clean, describe
-│   │   ├── git.rs              running git: root, state, staged files, subjects
+│   │   ├── git.rs              git for a commit: root, state, staged files, subjects
 │   │   ├── changes.rs          size budget and protected files
 │   │   └── prompt.rs, prompt.md   agent file, system prompt, user message
 │   ├── config/                 Config (config.md)
@@ -208,6 +209,7 @@ codeagent/
 │   ├── session/                Session (sessions.md)
 │   │   ├── mod.rs              the actor: state, queue, event log, questions
 │   │   ├── questions.rs        the open question, waiting answers, first one wins
+│   │   ├── git.rs              the workspace's git state: triggers, gap, time limit (RFC 0050)
 │   │   ├── store.rs            saved sessions: files, loading, repair, bundles
 │   │   └── outbox.rs           messages to one client, slow-client limit
 │   ├── protocol/               messages, framing, handshake; tests.rs
@@ -352,6 +354,27 @@ stamp with the one it read and reloads it if it changed (with
 `config_reloaded`), as the 2 s poll does; so a file saved just now counts at
 once.
 
+The session info that `list`, `attach` and `new` answer with has the git
+state of a running session's workspace (RFC 0050) as `git`: `branch` (the
+short commit when `detached`), `detached`, `ahead` and `behind` against
+the upstream as last fetched (absent without one), and `operation` (`merge`,
+`rebase`, `cherry-pick`, `revert`, `bisect`) when one is in progress; absent
+for a saved session, outside a repository, when it cannot be read and with
+`[tui] git = false`. It is optional on the wire, so the protocol version
+stays the same, and no event carries it, so it never goes into the session
+log. The server reads it with the safe runner of `codeagent commit`
+([`commit.md`](commit.md), "Git"), in calls that do not look at the work
+tree or the index, at most 2 s and 64 KiB of output each time, on a task of
+its own: when the session starts or is resumed; after each final
+`edit_file`, `write_file`, `move_file`, `delete_file`, `generate_image` and
+`run_command` call (not a denied one); at the end of a turn; and every 10 s
+while a client is attached. At most one read runs at a time, and one starts
+at most every 2 s; a trigger meanwhile is remembered and runs once. After
+three timeouts in a row the session stops reading until the next turn
+ends. `[tui] git` is read from the workspace's configuration when the
+session starts and when a turn ends. Why there is no state goes into the
+server's log once, and again when it changes.
+
 On `attach`, the session first sends its event log, then live events, so a
 client that attaches late shows the same conversation as one that was there
 from the start (see [`tui-sessions.md`](tui-sessions.md), "Switching sessions"). The log is
@@ -371,7 +394,10 @@ with their estimated tokens, and whether each changed on disk or is not found
 any more; the model as configured
 now (with API, base URL, `temperature`, `max_output_tokens`, `max_retries`), or
 none when it is no longer configured; the limits in effect for the workspace;
-the server's clock and its `status`. A saved session is counted from its
+the server's clock and its `status`; for a running session the git state's
+extra parts (`git`: the upstream's short name, when it was last read, and
+why there is none: `not a repository`, `git not found`, `timed out`,
+`turned off`, or git's error). A saved session is counted from its
 `events.jsonl` and stays saved (see [`sessions.md`](sessions.md),
 "Statistics").
 

@@ -10,7 +10,7 @@ mod commands;
 mod conversation;
 mod day_chart;
 mod details;
-mod info;
+pub(super) mod info;
 mod input;
 mod lsp;
 mod picker;

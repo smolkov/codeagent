@@ -301,7 +301,7 @@ What the report holds:
 | `files_read` | `codeagent` | Paths of `read_file` calls that were done, each once, in order. |
 | `tool_calls` | `codeagent` | Every tool call but `report`, in order: `tool`, `summary`, `state` (`done`, `error`, `denied`, `cancelled`) and `result`, as on the tool line. |
 | `counts` | `codeagent` | The calls by state: `done`, `error`, `denied`, `cancelled`. |
-| `usage` | `codeagent` | `input_tokens`, `output_tokens` and `requests` of all turns of the run. |
+| `usage` | `codeagent` | `input_tokens`, `output_tokens`, `cache_read_tokens` and `requests` of all turns of the run. Input includes the cached input, as the token counters do (see [`tui-status.md`](tui-status.md), "Token counters"); the text header shows it as `45.1k (cached 40.2k) in` when some was cached. |
 | `secrets_hidden` | `codeagent` | Secrets hidden from the model in the task and the tool results (see [`agent-loop.md`](agent-loop.md), "Secrets"); the text says `2 secrets were hidden from the model.` when there are any. |
 | `duration` | `codeagent` | Seconds. |
 
@@ -394,20 +394,27 @@ for [`codeagent`](#codeagent), before anything else.
 codeagent ls [--json]
 ```
 
-Lists the sessions, running and saved, one per line: name, workspace,
-provider/model, agent, state (`idle`, `working`, `waiting`, or `saved` for a
+Lists the sessions, running and saved, one per line: name, workspace, git
+state, provider/model, agent, state (`idle`, `working`, `waiting`, or `saved` for a
 session on disk that is not loaded), age. A waiting session ends with `? `
 and the question's summary. No sessions: prints nothing, exit `0`.
 
 ```
-codeagent  ~/ws/rust/codeagent  anthropic/sonnet  build    waiting  12m  ? run_command: cargo test parse
-docs       ~/ws/docs            local/qwen        analyst  idle     2h
-old        ~/ws/old             local/qwen        build    saved    3d
+codeagent  ~/ws/rust/codeagent  main ↑2   anthropic/sonnet  build    waiting  12m  ? run_command: cargo test parse
+docs       ~/ws/docs            draft     local/qwen        analyst  idle     2h
+old        ~/ws/old                       local/qwen        build    saved    3d
 ```
+
+The git column (RFC 0050) is as in the session row ([`tui.md`](tui.md), "Git
+in the session row"): the branch or `@a1b2c3d`, with `↑2 ↓1` and
+`(rebase)` when they apply (`^2 v1` with ASCII symbols, `tui.symbols`), the
+name cleaned and cut to 32 cells. It is empty for a saved session, a
+workspace outside a repository and with `[tui] git = false`; when no
+session has git state, the column is left out.
 
 | Option | Meaning |
 |--------|---------|
-| `--json` | Print a JSON array instead of the table: per session `name`, `workspace` (absolute), `model`, `agent`, `state`, `created` (seconds since 1970), `queued` (messages waiting for the turn), `question` (`id`, `kind`, `summary`, or `null`), `input_tokens`, `output_tokens` and `cache_read_tokens` (used so far, see [`tui-status.md`](tui-status.md), "Token counters"), and `tmp`, the scratch directory (see [`sessions.md`](sessions.md), "Scratch directory"), or `null` when it does not exist. |
+| `--json` | Print a JSON array instead of the table: per session `name`, `workspace` (absolute), `model`, `agent`, `state`, `created` (seconds since 1970), `queued` (messages waiting for the turn), `question` (`id`, `kind`, `summary`, or `null`), `input_tokens`, `output_tokens` and `cache_read_tokens` (used so far, see [`tui-status.md`](tui-status.md), "Token counters"), `tmp`, the scratch directory (see [`sessions.md`](sessions.md), "Scratch directory"), or `null` when it does not exist, and `git` (RFC 0050): `branch`, `detached`, `ahead`, `behind` (`null` without an upstream), `operation` (`merge`, `rebase`, `cherry-pick`, `revert`, `bisect`, or `null`), or `null` without git state. |
 
 ## codeagent kill
 

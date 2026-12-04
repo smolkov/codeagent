@@ -13,6 +13,7 @@ pub mod error;
 pub mod events;
 pub mod files;
 pub mod frontmatter;
+pub mod git;
 pub mod image;
 pub mod log;
 pub mod lsp;

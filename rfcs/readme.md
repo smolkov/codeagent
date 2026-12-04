@@ -117,3 +117,4 @@ Sections that do not apply may be left out.
 | [0047](0047-image-generation.md) | Images from text: the `generate_image` tool | done |
 | [0048](0048-security-review-three.md) | Third security review: imports, expanded words, `find` writes, bounded reads, skill order | done |
 | [0049](0049-pipeline-hardening.md) | Pipeline hardening: who can release, and where tokens reach | done |
+| [0050](0050-git-in-the-session-row.md) | Git in the session row | done |

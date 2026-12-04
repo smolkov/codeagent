@@ -363,6 +363,23 @@ pub struct LimitsInfo {
     pub max_tool_calls: u32,
 }
 
+/// What the status box shows of the git state beyond `SessionInfo.git`
+/// (RFC 0050).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitStatus {
+    /// The upstream's short name: `origin/main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// When it was last read, in milliseconds since 1970; `None` before
+    /// the first read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<u64>,
+    /// Why there is no state: `not a repository`, `git not found`, `timed
+    /// out`, `turned off`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// The answer to `session_status`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionStatus {
@@ -394,6 +411,11 @@ pub struct SessionStatus {
     /// Background commands of a running session (RFC 0046).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background: Vec<crate::tools::jobs::JobInfo>,
+    /// The git state's extra parts for the Git section (RFC 0050); `None`
+    /// for a saved session and from an older server. The state itself is
+    /// `session.git`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitStatus>,
     /// The server's clock, in milliseconds since 1970, for durations.
     pub now: u64,
     pub server: Status,

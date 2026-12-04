@@ -344,6 +344,7 @@ mod last_session_tests {
             usage: Default::default(),
             tmp: None,
             running: None,
+            git: None,
             agent: "build".into(),
         }
     }

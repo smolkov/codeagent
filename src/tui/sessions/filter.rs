@@ -96,6 +96,7 @@ mod tests {
             usage: Default::default(),
             tmp: None,
             running: None,
+            git: None,
             agent: "build".into(),
         }
     }

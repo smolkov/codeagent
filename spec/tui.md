@@ -57,7 +57,7 @@ edit: src/parse.rs  asks: default for edit_file
 > _
 ──────────────────────────────────────────────────────────────────────────────
   asking · Esc cancel · /help · Ctrl-D detach
-  project · ~/ws/project · build · anthropic/sonnet · 1/3 ●1 · 12.3k/200k · in 45.1k out 3.2k
+  project · ~/ws/project · main ↑2 · build · anthropic/sonnet · 1/3 ●1 · 12.3k/200k · in 45.1k out 3.2k
 ```
 
 There is no box around the screen: the conversation takes the full width, and
@@ -70,7 +70,7 @@ plain lines set off the prompt bar and the input. From top to bottom:
 | Prompt bar     | Shown only while a question (permission or limit) is open; replaces nothing else. |
 | Input          | Multi-line editor for the next user message, with a line above and below it. Covered while a question from the model or a box is open: they take its rows (see [Questions from the model](tui-questions.md#questions-from-the-model), [Boxes](#boxes)). |
 | Status row     | Current state (idle, waiting for model, running tool, asking), turn counters, key hints. |
-| Session row    | Session name, workspace path, the session's agent (`build` too, in the agent's `color` when it has one; see [`agents.md`](agents.md)), provider and model (`anthropic/sonnet`), position among all sessions (`1/3`), number of other sessions waiting for an answer (`●1`), context usage (tokens used / limit; only the tokens if the server does not list the model, nothing until the first count), tokens the session has used (`in 45.1k out 3.2k`). |
+| Session row    | Session name, workspace path, the git state of the workspace (see [Git in the session row](#git-in-the-session-row)), the session's agent (`build` too, in the agent's `color` when it has one; see [`agents.md`](agents.md)), provider and model (`anthropic/sonnet`), position among all sessions (`1/3`), number of other sessions waiting for an answer (`●1`), context usage (tokens used / limit; only the tokens if the server does not list the model, nothing until the first count), tokens the session has used (`in 45.1k out 3.2k`). |
 
 While the session works and no question is open, the activity line takes the
 last row of the conversation area, with an empty row above it:
@@ -86,6 +86,35 @@ last row of the conversation area, with an empty row above it:
 The conversation area takes all remaining height. If the terminal is smaller
 than 40 × 10 cells, `codeagent` shows only a "terminal too small" message until it
 is resized.
+
+### Git in the session row
+
+After the workspace, the session row shows the git state the server read
+for the session's workspace (RFC 0050; see
+[`architecture.md`](architecture.md), "Protocol"):
+
+```
+project · ~/ws/project · main ↑2 ↓1 · build · …
+project · ~/ws/project · main (rebase) · build · …
+project · ~/ws/project · @a1b2c3d · build · …
+```
+
+- The branch, or `@` and the short commit on a detached head.
+- Commits ahead of and behind the upstream, as last fetched: `↑2 ↓1`; a
+  zero is left out, so a branch in step with its upstream, or without one,
+  is only its name. In ASCII (`tui.symbols`), `^2 v1`.
+- An operation in progress: `(merge)`, `(rebase)`, `(cherry-pick)`,
+  `(revert)`, `(bisect)`.
+- The branch is in the `accent` colour, an operation in progress in the
+  `warning` colour, the rest dim.
+- A branch name comes from the repository: escape sequences and control
+  characters are removed, and a name longer than 32 cells is cut with `…`.
+- Nothing is shown outside a repository, when the state cannot be read, and
+  with `[tui] git = false` ([`config.md`](config.md), "TUI").
+
+The TUI takes it from the `list` it asks for every 2 s; the server reads it
+again after the session's tool calls that may change files, at the end of a
+turn and every 10 s while a client is attached.
 
 ### Boxes
 

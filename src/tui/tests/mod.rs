@@ -95,6 +95,7 @@ fn info() -> SessionInfo {
         usage: Default::default(),
         tmp: None,
         running: None,
+        git: None,
         agent: "build".into(),
     }
 }
@@ -340,6 +341,7 @@ mod clicks;
 mod commands;
 mod events;
 mod frames;
+mod git;
 mod images;
 mod keys;
 mod models;

@@ -7,7 +7,7 @@ mod stats;
 mod tests;
 
 pub use stats::{
-    AnswerCounts, ClientInfo, DayTokens, DirInfo, GlobalStats, GlobalTotals, LimitsInfo,
+    AnswerCounts, ClientInfo, DayTokens, DirInfo, GitStatus, GlobalStats, GlobalTotals, LimitsInfo,
     ModelStatus, ModelTotals, Range, RunningTurn, SessionCounts, SessionStatus, Stats, ToolCounts,
     TurnCounts,
 };
@@ -738,6 +738,52 @@ pub struct SessionInfo {
     /// saved, and from an older server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<RunningInfo>,
+    /// The git state of the workspace (RFC 0050); `None` for a saved
+    /// session, outside a repository, with `[tui] git = false`, and from an
+    /// older server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitInfo>,
+}
+
+/// The git state of a session's workspace (RFC 0050).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitInfo {
+    /// The branch, or the short commit when `detached`; cleaned of control
+    /// characters, not cut.
+    pub branch: String,
+    #[serde(default)]
+    pub detached: bool,
+    /// Commits ahead of and behind the upstream, as last fetched; `None`
+    /// without an upstream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<GitOperation>,
+}
+
+/// An operation in progress in the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GitOperation {
+    Merge,
+    Rebase,
+    CherryPick,
+    Revert,
+    Bisect,
+}
+
+impl GitOperation {
+    pub fn name(self) -> &'static str {
+        match self {
+            GitOperation::Merge => "merge",
+            GitOperation::Rebase => "rebase",
+            GitOperation::CherryPick => "cherry-pick",
+            GitOperation::Revert => "revert",
+            GitOperation::Bisect => "bisect",
+        }
+    }
 }
 
 /// What a session in a turn does now, for the Running tab of the agent

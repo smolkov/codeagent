@@ -4,6 +4,7 @@
 //! client.
 
 mod activity;
+pub mod git;
 pub mod global;
 mod outbox;
 mod questions;
@@ -26,6 +27,8 @@ use crate::provider::Provider;
 use crate::skills::Active;
 use crate::turn::{AgentHandle, Asker, CancelReason, ModelHandle, Runner, SkillsHandle, UserInput};
 
+use git::GitWatch;
+pub use git::{GitSettings, GitSource};
 use questions::{Pending, Questions};
 
 pub use outbox::{ClientId, MAX_QUEUED, Outbox, OutboxReceiver};
@@ -46,6 +49,8 @@ pub struct Spec {
     pub log: Vec<SessionEvent>,
     /// Counted from the log, with its times.
     pub stats: Stats,
+    /// Where the git state is read (RFC 0050); `None` never reads it.
+    pub git: Option<GitSource>,
 }
 
 /// What a running session says about itself for `session_status`.
@@ -56,6 +61,8 @@ pub struct Report {
     pub skills: Vec<Active>,
     /// Background commands (RFC 0046).
     pub background: Vec<crate::tools::jobs::JobInfo>,
+    /// The git state's extra parts (RFC 0050).
+    pub git: Option<crate::protocol::GitStatus>,
 }
 
 /// Commands to a session.
@@ -379,6 +386,8 @@ enum Wake {
     Ask(Option<AskMsg>),
     Event(SessionEvent),
     TurnDone(Box<Result<Runner, JoinError>>),
+    GitDone(git::Done),
+    GitTimer,
 }
 
 enum Flow {
@@ -423,6 +432,9 @@ struct Actor {
     /// What `/image-gen` checks and writes with: the session's workspace
     /// and rules as it started (RFC 0047).
     tools_env: crate::tools::Env,
+    /// The git state of the workspace (RFC 0050).
+    git: GitWatch,
+    git_rx: mpsc::UnboundedReceiver<git::Done>,
 }
 
 impl Actor {
@@ -465,6 +477,7 @@ impl Actor {
             agent_handle.set(Some(applied));
         }
         let queue = spec.meta.queued.iter().cloned().collect();
+        let (git, git_rx) = GitWatch::new(spec.git, &spec.meta.name);
         // The log is the truth: this covers a session of an older `codeagent`, and a
         // crash between writing an event and writing the meta.
         let mut meta = Meta {
@@ -502,18 +515,24 @@ impl Actor {
             asker: Arc::new(SessionAsker { tx: ask_tx }),
             jobs,
             tools_env,
+            git,
+            git_rx,
         }
     }
 
     async fn run(mut self) {
         // Messages queued before a stop run now.
         self.next_turn();
+        self.git.trigger(true);
         loop {
+            let deadline = self.git.deadline(!self.clients.is_empty());
             let wake = tokio::select! {
                 msg = self.rx.recv() => Wake::Msg(msg),
                 msg = self.ask_rx.recv() => Wake::Ask(msg),
                 Some(event) = self.events.recv() => Wake::Event(event),
                 done = join(&mut self.turn) => Wake::TurnDone(Box::new(done)),
+                Some(done) = self.git_rx.recv() => Wake::GitDone(done),
+                () = git::until(deadline) => Wake::GitTimer,
             };
             let flow = match wake {
                 Wake::Msg(Some(msg)) => self.handle(msg).await,
@@ -534,6 +553,14 @@ impl Actor {
                 Wake::TurnDone(done) => {
                     self.turn = None;
                     self.turn_done(*done)
+                }
+                Wake::GitDone(done) => {
+                    self.git.done(done);
+                    Flow::Go
+                }
+                Wake::GitTimer => {
+                    self.git.timer();
+                    Flow::Go
                 }
             };
             if let Flow::Stop = flow {
@@ -696,6 +723,7 @@ impl Actor {
                     clients,
                     skills: self.skills.clone(),
                     background: self.jobs.infos(),
+                    git: self.git.status(),
                 });
             }
             Msg::Kill {
@@ -748,6 +776,7 @@ impl Actor {
                 turn_started: self.stats.turn.and_then(|t| t.started),
                 activity,
             });
+        info.git = self.git.info();
         info
     }
 
@@ -783,6 +812,10 @@ impl Actor {
             SessionEvent::QuestionClosed { id, closed } => {
                 self.questions.closed(id, closed);
             }
+            SessionEvent::ToolCall(call) if git::changes(&call.name, call.state) => {
+                self.git.trigger(false);
+            }
+            SessionEvent::TurnEnd(_) => self.git.turn_ended(),
             _ => {}
         }
         for client in self.clients.values() {

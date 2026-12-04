@@ -5,8 +5,10 @@ Token counters and the status box. Part of the [TUI](tui.md) specification.
 ## Token counters
 
 The session row ends with the tokens the session has used. They are the first
-thing left out on a narrow terminal, then the workspace, then the agent;
-what is still too long is cut at the end with `…`. The tokens are left out
+thing left out on a narrow terminal, then the workspace, then ahead and
+behind of the git state (the branch stays), then the agent, then the branch
+(see [`tui.md`](tui.md), "Git in the session row"); what is still too long
+is cut at the end with `…`. The tokens are left out
 until the first `usage` event.
 
 - **Input** and **output** are the sums over all requests of the session.
@@ -48,6 +50,11 @@ answer; a first answer that fails closes it with the error.
 │   clients      2: chat pts/5 (watching), tui pts/3 (this)                    │
 │   queued       1 message                                                     │
 │   saved in     ~/.local/state/codeagent/sessions/1  (1.2 MB)                      │
+│                                                                              │
+│ Git                                                                          │
+│   branch       main  ↑2 ↓1 against origin/main                               │
+│   in progress  rebase                                                        │
+│   read         4s ago                                                        │
 │                                                                              │
 │ Model                                                                        │
 │   model        anthropic/sonnet  (claude-sonnet-5-5)                         │
@@ -91,6 +98,16 @@ answer; a first answer that fails closes it with the error.
   becomes `stop bg2 (npm run dev)? y yes ─ any other key no`, and `y` sends
   `stop_command`; the key row then says `bg2 stopped`, or the error. With
   running commands the key row shows `1 stop` or `1–3 stop`.
+- **Git** (RFC 0050), after "Session", for a running session: the
+  branch (`@` and the short commit on a detached head, then `detached`)
+  with ahead and behind `against` its upstream as last fetched, `in step
+  with` it, or `no upstream`; `in progress` and the operation (`merge`,
+  `rebase`, `cherry-pick`, `revert`, `bisect`) in the warning colour when
+  one is; `read` and how long ago the server read it. Without git state it
+  is one line with the reason: `Git  not a repository`, `git not found`,
+  `timed out`, `turned off` (`[tui] git = false`), or git's error. A saved
+  session has no Git section. `/status` of `codeagent chat` prints the same
+  section.
 - The `secrets` row counts the secrets hidden from the model in the
   session (`3 hidden from the model`; see [`agent-loop.md`](agent-loop.md),
   "Secrets"); it is left out at zero.
