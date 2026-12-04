@@ -1000,7 +1000,6 @@ fn build(
     if let (Some(ctx), Some(file)) = (project, project_file) {
         for (key, value) in [
             ("providers", &file.providers),
-            ("tui", &file.tui),
             ("themes", &file.themes),
             ("skills", &file.skills),
             ("agents", &file.agents),
@@ -1020,6 +1019,9 @@ fn build(
         }
         if let Some(value) = &file.lsp {
             lsp::apply_project(ctx, value, &mut lsp, &mut errors);
+        }
+        if let Some(value) = &file.tui {
+            tui::apply_project(ctx, value, &mut tui, &mut errors);
         }
         if let Some(value) = &file.secrets {
             secrets.apply(ctx, value, true, &mut errors);

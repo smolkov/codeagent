@@ -183,6 +183,7 @@ mod tests {
             usage: Default::default(),
             tmp: None,
             running: None,
+            git: None,
             agent: "build".into(),
         };
         let sessions = [info("codeagent"), info("codeagent-2"), info("docs")];

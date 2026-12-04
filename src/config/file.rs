@@ -240,6 +240,7 @@ pub struct TuiFile {
     pub scroll_lines: Option<Spanned<i64>>,
     pub max_fps: Option<Spanned<i64>>,
     pub activity: Option<ActivityLine>,
+    pub git: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]

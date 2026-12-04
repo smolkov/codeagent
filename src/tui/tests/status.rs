@@ -155,6 +155,7 @@ pub(super) fn status_of(state: State) -> crate::protocol::SessionStatus {
             max_tool_calls: 120,
         }),
         background: Vec::new(),
+        git: None,
         now: t + 7_800_000,
         server: Status {
             pid: 4242,

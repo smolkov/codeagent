@@ -176,9 +176,9 @@ fn new_words(argument: &str) -> std::result::Result<(Option<String>, Option<Stri
 }
 
 /// `/sessions`: the table of `codeagent ls`, the attached session marked `*`.
-fn sessions_text(sessions: &[SessionInfo], attached: u64, now: u64) -> String {
+fn sessions_text(sessions: &[SessionInfo], attached: u64, now: u64, unicode: bool) -> String {
     let mut out = String::new();
-    for (line, session) in table(sessions, now).lines().zip(sessions) {
+    for (line, session) in table(sessions, now, unicode).lines().zip(sessions) {
         let mark = if session.id == attached { '*' } else { ' ' };
         out.push_str(&format!("{mark} {line}\n"));
     }
@@ -458,7 +458,7 @@ impl Talk {
         let result = match name {
             "sessions" => match self.client.list().await {
                 Ok(sessions) => {
-                    let text = sessions_text(&sessions, self.session.id, now_secs());
+                    let text = sessions_text(&sessions, self.session.id, now_secs(), self.unicode);
                     self.out(&text);
                     Ok(())
                 }
@@ -1062,18 +1062,19 @@ mod tests {
             usage: TokenTotals::default(),
             tmp: None,
             running: None,
+            git: None,
             agent: "build".into(),
         }
     }
 
     #[test]
     fn the_session_table_marks_this_one() {
-        let text = sessions_text(&[info(1, "a"), info(2, "bb")], 2, 120);
+        let text = sessions_text(&[info(1, "a"), info(2, "bb")], 2, 120, true);
         assert_eq!(
             text,
             "  a   ~/ws  test/m  build  idle  2m\n* bb  ~/ws  test/m  build  idle  2m\n"
         );
-        assert_eq!(sessions_text(&[], 1, 0), "no sessions\n");
+        assert_eq!(sessions_text(&[], 1, 0, true), "no sessions\n");
     }
 
     #[test]

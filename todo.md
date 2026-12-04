@@ -498,6 +498,18 @@ Milestones and their order: the "Next milestones" part below.
       (a native release binary passing `cargo audit bin` is checked).
 - [ ] Review `RUSTSEC-2025-0141` (bincode via syntect) by 2027-02-15.
 
+## Git in the session row (RFC 0050)
+
+- [x] The safe `git` runner shared with `codeagent commit` (`src/git.rs`);
+      the state without scanning the work tree.
+- [x] The state per session: triggers, 2 s gap, 2 s / 64 KiB limits,
+      backing off after timeouts; `[tui] git`, a project file only `false`.
+- [x] Session row, status box Git section, `codeagent ls` git column and
+      `--json`.
+- [ ] Decide whether `/settings` shows `git`: the server reads the saved
+      file only when a session starts and when a turn ends, so a change in
+      the box would not act at once as the other keys do.
+
 ## Pipeline hardening (RFC 0049)
 
 - [x] Release only from `main`; `cargo publish --no-verify`.

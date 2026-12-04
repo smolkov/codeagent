@@ -7,6 +7,17 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
+- Git in the session row (RFC 0050): the row shows the workspace's branch,
+  how far it is ahead of and behind its upstream, and a merge, rebase,
+  cherry-pick, revert or bisect in progress: `main ↑2 ↓1`, `main (rebase)`,
+  `@a1b2c3d`. The server reads it with `git` calls that do not scan the
+  work tree, write nothing and run no program from the repository's
+  configuration; after the session's file changes and commands, at the end
+  of a turn and every 10 s while a client is attached. `/status` has a Git
+  section; `codeagent ls` and `/sessions` have a git column, `ls --json` a
+  `git` object. `[tui] git = false` turns it off; a project file may do so
+  too. The protocol version stays the same.
+
 ## 1.1.0 - 2026-12-03
 
 - Agents (RFC 0036): a session runs an agent, a role with its own

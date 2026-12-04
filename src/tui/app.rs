@@ -1081,6 +1081,15 @@ impl App {
         self.last_interrupt = None;
     }
 
+    /// The git state of the attached session (RFC 0050): from the last
+    /// `list`, which the TUI asks for every 2 s, or from `attach`.
+    pub fn git(&self) -> Option<&crate::protocol::GitInfo> {
+        match self.sessions.iter().find(|s| s.id == self.session.id) {
+            Some(listed) => listed.git.as_ref(),
+            None => self.session.git.as_ref(),
+        }
+    }
+
     /// The last `list`, for the session row, the session list and switching.
     fn set_place(&mut self, sessions: Vec<SessionInfo>) {
         // Views of sessions that are gone are dropped.

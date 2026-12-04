@@ -58,6 +58,8 @@ pub struct Options {
     /// `--config` and the environment; the workspace is set per session.
     pub load: LoadOptions,
     pub providers: ProviderFactory,
+    /// The `git` program for the sessions' git state (RFC 0050).
+    pub git: crate::git::Program,
     /// Cancel to stop the server.
     pub stop: CancellationToken,
 }
@@ -71,6 +73,7 @@ impl Options {
             reload_every: Duration::from_secs(2),
             providers: real_providers(load.env.clone()),
             load,
+            git: crate::git::Program::default(),
             stop: CancellationToken::new(),
         }
     }
@@ -98,6 +101,8 @@ struct Shared {
     questions: Arc<AtomicU64>,
     /// The language servers of all sessions (RFC 0019).
     lsp: crate::lsp::pool::Pool,
+    /// The `git` program for the git state (RFC 0050).
+    git: crate::git::Program,
     stop: CancellationToken,
     /// The summaries of the session logs for `global_stats`, by directory,
     /// with the size and time of the log they were counted from.
@@ -181,6 +186,7 @@ pub async fn serve(options: Options) -> Result<()> {
         next_client: AtomicU64::new(0),
         questions: Arc::new(AtomicU64::new(0)),
         lsp: crate::lsp::pool::Pool::new(),
+        git: options.git.clone(),
         stop: options.stop.clone(),
         summaries: Mutex::new(HashMap::new()),
     });

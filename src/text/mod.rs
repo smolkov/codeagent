@@ -8,6 +8,7 @@ mod asker;
 mod conversation;
 mod dialog;
 mod events;
+pub mod git;
 pub mod global;
 mod question;
 pub mod safe;

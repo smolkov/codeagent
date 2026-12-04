@@ -307,8 +307,26 @@ fn project_may_not_define_user_tables() {
         e[0].starts_with("project.toml:1: providers: only allowed in the user file (user.toml)"),
         "{e:?}"
     );
-    assert!(e[1].contains("tui: only allowed"), "{e:?}");
-    assert!(e[2].contains("themes: only allowed"), "{e:?}");
+    assert!(e[1].contains("themes: only allowed"), "{e:?}");
+    assert!(
+        e[2].contains("tui.mouse: a project file may only set git = false"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn git_setting() {
+    assert!(ok(BASE).tui.git);
+    assert!(!ok(&with("[tui]\ngit = false\n")).tui.git);
+    // A project file may turn it off, but not on.
+    let config = load_with(BASE, Some("[tui]\ngit = false\n"), &Environment::default()).unwrap();
+    assert!(!config.tui.git);
+    let e = errs(BASE, Some("[tui]\ngit = true\n"));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(
+        e[0].starts_with("project.toml:1: tui.git: a project file may only set git = false"),
+        "{e:?}"
+    );
 }
 
 #[test]

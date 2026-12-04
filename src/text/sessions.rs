@@ -15,24 +15,35 @@ pub fn state_name(state: State) -> &'static str {
     }
 }
 
-/// One line per session: name, workspace, model, agent, state, age, and
-/// what a waiting session asks.
-pub fn table(sessions: &[SessionInfo], now: u64) -> String {
+/// One line per session: name, workspace, git state (RFC 0050; only when a
+/// session has one), model, agent, state, age, and what a waiting session
+/// asks.
+pub fn table(sessions: &[SessionInfo], now: u64, unicode: bool) -> String {
+    let with_git = sessions.iter().any(|s| s.git.is_some());
     let rows: Vec<Vec<String>> = sessions
         .iter()
         .map(|s| {
-            vec![
-                s.name.clone(),
-                s.workspace.clone(),
+            let mut row = vec![s.name.clone(), s.workspace.clone()];
+            if with_git {
+                row.push(s.git.as_ref().map_or_else(String::new, |git| {
+                    crate::text::git::GitText::new(git, unicode).label()
+                }));
+            }
+            row.extend([
                 s.model.clone(),
                 crate::text::safe::terminal(&s.agent).into_owned(),
                 state_name(s.state).to_owned(),
                 age(now.saturating_sub(s.created)),
-            ]
+            ]);
+            row
         })
         .collect();
+    let aligned = rows.first().map_or(0, |r| r.len().saturating_sub(1));
     let mut out = String::new();
-    for (mut line, session) in columns(&rows, &[Align::Left; 5]).into_iter().zip(sessions) {
+    for (mut line, session) in columns(&rows, &vec![Align::Left; aligned])
+        .into_iter()
+        .zip(sessions)
+    {
         if let Some(q) = &session.question {
             line.push_str(&format!("  ? {}", q.summary));
         }
@@ -131,6 +142,7 @@ mod tests {
             usage: Default::default(),
             tmp: None,
             running: None,
+            git: None,
             agent: "build".into(),
         }
     }
@@ -170,6 +182,62 @@ mod tests {
     }
 
     #[test]
+    fn the_git_column() {
+        use crate::protocol::{GitInfo, GitOperation};
+        let git = |branch: &str| GitInfo {
+            branch: branch.into(),
+            detached: false,
+            ahead: None,
+            behind: None,
+            operation: None,
+        };
+        let mut a = info("codeagent", State::Idle, 0);
+        a.git = Some(GitInfo {
+            ahead: Some(2),
+            behind: Some(1),
+            ..git("main")
+        });
+        let mut b = info("docs", State::Idle, 0);
+        b.git = Some(GitInfo {
+            operation: Some(GitOperation::Rebase),
+            ..git("draft")
+        });
+        let mut c = info("detached", State::Idle, 0);
+        c.git = Some(GitInfo {
+            detached: true,
+            ..git("a1b2c3d")
+        });
+        let mut d = info("evil", State::Idle, 0);
+        d.git = Some(git("x\x1b[2Jy"));
+        // A saved session and one outside a repository: an empty cell.
+        let e = info("old", State::Saved, 0);
+        let table = table(&[a, b, c, d, e], 120, true);
+        assert_eq!(
+            table,
+            "\
+codeagent  ~/ws/codeagent  main ↑2 ↓1      anthropic/sonnet  build  idle   2m
+docs       ~/ws/codeagent  draft (rebase)  anthropic/sonnet  build  idle   2m
+detached   ~/ws/codeagent  @a1b2c3d        anthropic/sonnet  build  idle   2m
+evil       ~/ws/codeagent  xy              anthropic/sonnet  build  idle   2m
+old        ~/ws/codeagent                  anthropic/sonnet  build  saved  2m
+"
+        );
+        // ASCII.
+        let mut a = info("a", State::Idle, 0);
+        a.git = Some(GitInfo {
+            ahead: Some(2),
+            ..git("main")
+        });
+        assert!(super::table(&[a], 0, false).contains("main ^2"));
+        // Without git state anywhere, no column.
+        let plain = super::table(&[info("a", State::Idle, 0)], 0, true);
+        assert_eq!(
+            plain,
+            "a  ~/ws/codeagent  anthropic/sonnet  build  idle  0s\n"
+        );
+    }
+
+    #[test]
     fn last_use_falls_back_to_creation() {
         let mut s = info("s", State::Idle, 100);
         assert_eq!(last_used(&s), 100);
@@ -192,7 +260,7 @@ mod tests {
         docs.agent = "analyst".into();
         let sessions = [info("codeagent", State::Working, 1000), docs];
         assert_eq!(
-            table(&sessions, 1030),
+            table(&sessions, 1030, true),
             "codeagent  ~/ws/codeagent  anthropic/sonnet  build    working  30s\n\
              docs-2     ~/ws/codeagent  anthropic/sonnet  analyst  idle     10m\n"
         );

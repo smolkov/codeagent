@@ -91,8 +91,8 @@ The test passes now.
   its tokens,
   `/detach` leaves, `/kill` ends the session and leaves, `/help` lists them.
   A `retry` event prints `codeagent: retrying (1/3): …`.
-- Sessions: `/sessions` prints the table of `codeagent ls`, the attached session
-  marked `*`. `/attach NAME` attaches to another session and shows its history.
+- Sessions: `/sessions` prints the table of `codeagent ls`, with its git
+  column (RFC 0050), the attached session marked `*`. `/attach NAME` attaches to another session and shows its history.
   `/new [NAME] [PROVIDER/MODEL]` creates a session in the attached session's
   workspace, with the note of `codeagent new`, and attaches to it; a word with a `/`
   is the model, and without one it is `default_model`. `/models` lists the

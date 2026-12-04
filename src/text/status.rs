@@ -136,7 +136,9 @@ fn parts(counts: &[(u64, &str)], join: &str) -> String {
 }
 
 pub fn sections(status: &SessionStatus, options: &Options<'_>) -> Vec<Section> {
-    let mut sections = vec![session(status, options), model(status, options)];
+    let mut sections = vec![session(status, options)];
+    sections.extend(super::git::section(status, options));
+    sections.push(model(status, options));
     if let Some(turn) = this_turn(status) {
         sections.push(turn);
     }
@@ -696,6 +698,7 @@ pub(crate) mod tests {
                 usage: TokenTotals::default(),
                 tmp: None,
                 running: None,
+                git: None,
                 agent: "build".into(),
             },
             stats,
@@ -709,6 +712,7 @@ pub(crate) mod tests {
             model: None,
             limits: None,
             background: Vec::new(),
+            git: None,
             now: 1_793_491_200_000 + 90_000,
             server: Status {
                 pid: 7,

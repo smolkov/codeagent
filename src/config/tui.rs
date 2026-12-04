@@ -103,6 +103,9 @@ pub struct Tui {
     pub scroll_lines: u16,
     pub max_fps: u16,
     pub activity: ActivityLine,
+    /// `git`: the git state of the workspace in the session row (RFC 0050);
+    /// `false` also keeps the server from running `git`.
+    pub git: bool,
 }
 
 impl Default for Tui {
@@ -121,6 +124,7 @@ impl Default for Tui {
             scroll_lines: 3,
             max_fps: 30,
             activity: ActivityLine::Playful,
+            git: true,
         }
     }
 }
@@ -391,6 +395,7 @@ pub(crate) fn build_tui(
     tui.syntax_highlight = file.syntax_highlight.unwrap_or(tui.syntax_highlight);
     tui.timestamps = file.timestamps.unwrap_or(tui.timestamps);
     tui.activity = file.activity.unwrap_or(tui.activity);
+    tui.git = file.git.unwrap_or(tui.git);
     let mut int = |value: &Option<Spanned<i64>>, key: &str, range: RangeInclusive<i64>| {
         let value = value.as_ref()?;
         let n = *value.get_ref();
@@ -418,6 +423,30 @@ pub(crate) fn build_tui(
         tui.max_fps = u16::try_from(n).unwrap_or(tui.max_fps);
     }
     tui
+}
+
+/// `[tui]` of a project file: only `git = false` (RFC 0050).
+pub(super) fn apply_project(
+    ctx: FileCtx<'_>,
+    value: &Spanned<toml::Value>,
+    tui: &mut Tui,
+    errors: &mut Vec<ConfigError>,
+) {
+    let Some(table) = value.get_ref().as_table() else {
+        errors.push(ctx.error(Some(value.span()), Some("tui".into()), "must be a table"));
+        return;
+    };
+    for (key, item) in table {
+        if key == "git" && item.as_bool() == Some(false) {
+            tui.git = false;
+        } else {
+            errors.push(ctx.error(
+                Some(value.span()),
+                Some(format!("tui.{key}")),
+                "a project file may only set git = false (the rest only in the user file)",
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

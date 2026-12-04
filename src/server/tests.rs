@@ -23,6 +23,7 @@ use crate::session::Store;
 mod agents;
 mod background;
 mod connection;
+mod git;
 
 const CONFIG: &str = r#"
 default_model = "fake/one"
@@ -268,6 +269,7 @@ fn options(
             env: Environment::default(),
         },
         providers,
+        git: crate::git::Program::default(),
         stop: CancellationToken::new(),
     }
 }

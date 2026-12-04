@@ -1,7 +1,7 @@
 # Git in the session row
 
 - RFC: 0050
-- Status: draft
+- Status: done
 - Milestone: none
 - Spec: [`spec/tui.md`](../spec/tui.md), "Layout" (session row);
   [`spec/tui-status.md`](../spec/tui-status.md), "Token counters", "Status
@@ -72,7 +72,7 @@ the provider keys, as every child of the server (`spec/tools-run.md`,
 | `rev-parse --show-toplevel --git-dir --git-path MERGE_HEAD …` | whether this is a repository, and the paths that name an operation in progress |
 | `symbolic-ref --quiet --short HEAD` | the branch; it fails on a detached head |
 | `rev-parse --short HEAD` | the commit, for a detached head only |
-| `rev-list --left-right --count HEAD...@{upstream}` | ahead and behind; fails without an upstream |
+| `for-each-ref --format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket) refs/heads/BRANCH` | the upstream's name, ahead and behind; empty without an upstream |
 
 None of them looks at the work tree or the index, so the cost does not grow
 with the size of the repository, and nothing is written.
@@ -131,7 +131,7 @@ project · ~/ws/project · @a1b2c3d · build · …
   upstream, or without one, is only its name.
 - In ASCII (`tui.symbols`), `↑` and `↓` become `^` and `v`: `main ^2 v1`.
 - The branch name is in the `accent` colour, an operation in progress in
-  the `warning` colour, the rest dim, as now **(proposal)**.
+  the `warning` colour, the rest dim, as now.
 - On a narrow terminal the parts are left out in this order: the tokens,
   the workspace, ahead and behind (the branch stays), the agent, the
   branch; then the rest is cut with `…` (`spec/tui-status.md`, "Token
@@ -225,7 +225,7 @@ The checklist of `spec/security.md`:
 ## Implementation plan
 
 1. **Reading the git state**
-   - Status: todo
+   - Status: done
    - Files: `src/git.rs` (new), `src/commit/git.rs`, `spec/commit.md`
    - Result: `git::state(dir)` gives the branch (or the detached commit),
      the upstream counts and the operation in progress; `codeagent commit`
@@ -239,7 +239,7 @@ The checklist of `spec/security.md`:
      unchanged.
 
 2. **The state in the session**
-   - Status: todo
+   - Status: done
    - Files: `src/session/`, `src/protocol/`, `src/config/`,
      `spec/architecture.md`, `spec/config.md`, `spec/security.md`
    - Result: `SessionInfo.git` and the status's git fields, refreshed by
@@ -252,7 +252,7 @@ The checklist of `spec/security.md`:
      runs no `git`; `true` in a project file is refused.
 
 3. **Session row**
-   - Status: todo
+   - Status: done
    - Files: `src/tui/view/info.rs`, `spec/tui.md`, `spec/tui-status.md`
    - Result: the git part after the workspace, its colours, ASCII, the
      order of leaving out, the cleaned and cut branch name.
@@ -261,7 +261,7 @@ The checklist of `spec/security.md`:
      name with an escape sequence is shown without it.
 
 4. **Status box, chat and `ls`**
-   - Status: todo
+   - Status: done
    - Files: `src/text/status.rs`, `src/tui/view/status_box.rs`,
      `src/text/sessions.rs`, `src/command/ls.rs`, `spec/tui-status.md`,
      `spec/command.md`, `spec/command-chat.md`
@@ -275,7 +275,7 @@ The checklist of `spec/security.md`:
      test of `codeagent ls` in a throw-away repository shows the branch.
 
 5. **Docs**
-   - Status: todo
+   - Status: done
    - Files: `readme.md`, `CHANGELOG.md`, `todo.md`, `rfcs/readme.md`
    - Result: the readme's TUI section shows the git part and the setting.
    - Tests: `cargo fmt`, `clippy -D warnings`, `cargo test`, `ci/check.sh`.
@@ -313,3 +313,14 @@ None; see "Decisions".
   setting of its own (2026-12-03).
 - `codeagent ls` gets a `GIT` column; the TUI's session list does not
   (2026-12-03).
+- Accepted with these decisions (2026-12-04):
+  - The colours as proposed: the branch in `accent`, an operation in
+    progress in `warning`, the rest dim.
+  - The server reads `[tui] git` when the session starts or is resumed and
+    at the end of each turn; a change takes effect then.
+  - "The log says why once per session" is the server's log, not the
+    session's event log.
+- Built (2026-12-04): `for-each-ref` with `%(upstream:short)` and
+  `%(upstream:track)` takes the place of `rev-list --left-right --count`;
+  one call gives the upstream's name for the status box as well as the
+  counts, and it too reads no work tree.

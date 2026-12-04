@@ -1,0 +1,16 @@
+---
+source: src/tui/tests/git.rs
+expression: "screen(&mut app, 60, 12)"
+---
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+────────────────────────────────────────────────────────────
+>                                                           
+────────────────────────────────────────────────────────────
+  idle · /help · Ctrl-D detach                              
+  project · main · anthropic/sonnet · 1/1 · 12.3k/200k

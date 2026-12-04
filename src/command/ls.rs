@@ -30,7 +30,9 @@ impl Execute for Ls {
             let list: Vec<Value> = sessions.iter().map(json_of).collect();
             format!("{}\n", Value::Array(list))
         } else {
-            table(&sessions, now_secs())
+            let unicode =
+                crate::text::Terminal::detect(super::chat::symbols(ctx), &ctx.startup).unicode;
+            table(&sessions, now_secs(), unicode)
         };
         if sessions.is_empty() && !self.json {
             return Ok(());
@@ -64,5 +66,62 @@ fn json_of(s: &SessionInfo) -> Value {
         "output_tokens": s.usage.output_tokens,
         "cache_read_tokens": s.usage.cache_read_tokens,
         "tmp": s.tmp,
+        "git": s.git.as_ref().map(|g| json!({
+            "branch": crate::git::clean(&g.branch),
+            "detached": g.detached,
+            "ahead": g.ahead,
+            "behind": g.behind,
+            "operation": g.operation.map(crate::protocol::GitOperation::name),
+        })),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{GitInfo, GitOperation};
+
+    fn session() -> SessionInfo {
+        SessionInfo {
+            id: 1,
+            name: "s".into(),
+            workspace: "~/ws".into(),
+            path: "/home/u/ws".into(),
+            model: "anthropic/sonnet".into(),
+            state: crate::events::State::Idle,
+            created: 0,
+            updated: 0,
+            turns: 0,
+            queued: 0,
+            question: None,
+            usage: Default::default(),
+            tmp: None,
+            running: None,
+            git: None,
+            agent: "build".into(),
+        }
+    }
+
+    #[test]
+    fn git_in_json() {
+        assert_eq!(json_of(&session())["git"], Value::Null);
+        let mut s = session();
+        s.git = Some(GitInfo {
+            branch: "main".into(),
+            detached: false,
+            ahead: Some(2),
+            behind: None,
+            operation: Some(GitOperation::CherryPick),
+        });
+        assert_eq!(
+            json_of(&s)["git"],
+            json!({
+                "branch": "main",
+                "detached": false,
+                "ahead": 2,
+                "behind": null,
+                "operation": "cherry-pick",
+            })
+        );
+    }
 }

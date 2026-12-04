@@ -12,7 +12,7 @@ Statements marked **(assumption)** need a decision from the user.
 | File                          | Scope   | May define |
 |-------------------------------|---------|------------|
 | `~/.config/codeagent/config.toml`  | User    | Everything: providers, models, defaults, `[limits]`, `[history]`, `[session]`, `[secrets]`, `[permissions]`, `[commit]`, `[tui]`, `[themes]`, `[lsp]`, `[skills]`, `[run_command]`, `[sandbox]`, `[tools]`. |
-| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)). Not providers, models, `[history]`, `[session]`, `[tui]`, `[themes]`, `[skills]`, `[run_command]`, `[sandbox]` or `[tools]`. |
+| `<workspace>/.codeagent/config.toml` | Project | Defaults and limits only: `default_model`, `[limits]` (only lower, see [Limits](#limits)), `[permissions]` (restricted, see [Permissions](#permissions)), `[commit]`, `[lsp]` (restricted, see [LSP](#lsp)), `[secrets]` (only `patterns` and `values_env`, see [Secrets](#secrets)), `[tui]` (only `git = false`). Not providers, models, `[history]`, `[session]`, the rest of `[tui]`, `[themes]`, `[skills]`, `[run_command]`, `[sandbox]` or `[tools]`. |
 
 `$XDG_CONFIG_HOME` replaces `~/.config` when it is set.
 
@@ -555,6 +555,9 @@ repository:
   value wins (`deny` over `ask` over `allow`).
 - Its `[lsp]` may only have `enabled = false` and `start = "deny"`; any other
   key or value is an error naming it (see [LSP](#lsp)).
+- Its `[tui]` may only have `git = false`, which keeps the server from
+  running `git` for sessions there (RFC 0050); any other key or value is an
+  error naming it.
 
 An `except` in a project file only narrows that file's own rule; it cannot
 lift a rule of the user file.
@@ -887,7 +890,8 @@ image_model = "openai/image"
 ## TUI
 
 Settings for the full-screen interface (see [`tui.md`](tui.md)). Only allowed
-in the user file. All keys are optional; the values shown are the defaults.
+in the user file, except `git = false` (see [Project files](#project-files)).
+All keys are optional; the values shown are the defaults.
 
 ```toml
 [tui]
@@ -904,6 +908,7 @@ timestamps        = false       # show the time of each user message and answer
 scroll_lines      = 3           # lines per mouse-wheel step
 max_fps           = 30          # redraw limit, 1–120
 activity          = "playful"   # playful | plain | off: the line while the session works
+git               = true        # the git state of the workspace in the session row
 ```
 
 | Key | Meaning |
@@ -921,6 +926,7 @@ activity          = "playful"   # playful | plain | off: the line while the sess
 | `timestamps` | Prefix entries with `HH:MM`. |
 | `scroll_lines` | Mouse-wheel scroll step. |
 | `max_fps` | Upper limit for redraws per second. |
+| `git` | The git state of the workspace in the session row, the status box and `codeagent ls` (RFC 0050; [`tui-status.md`](tui-status.md), "Token counters"). `false` hides it, and the server then runs no `git` for the session at all. Read from the workspace's configuration when the session starts and when a turn ends. A project file may set `false`, not `true`. |
 | `activity` | The activity line above the input while the session works ([`tui-conversation.md`](tui-conversation.md), "Activity line"). `playful`: a playful verb per turn with a shimmer; `plain`: `Thinking…` and `Writing…`; `off`: no line (tool call spinners still move). |
 
 ### Themes

@@ -56,6 +56,10 @@ model only learns that it was deleted.
 
 A missing `git` program is an error: `git not found`, exit `1`.
 
+The same runner, with the same options and environment, reads the git
+state of a session's workspace for the session row (RFC 0050; see
+[`architecture.md`](architecture.md), "Protocol").
+
 ## Changes sent
 
 The model gets a file list, then the diffs.

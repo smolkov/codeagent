@@ -16,7 +16,7 @@ use crate::protocol::{
 use crate::scratch::Scratch;
 use crate::session::global::{self, Part, Summary};
 use crate::session::store::{self, Meta, Store};
-use crate::session::{self, SessionHandle, Spec};
+use crate::session::{self, GitSettings, GitSource, SessionHandle, Spec};
 use crate::skills::{self, Active, Found as FoundSkills};
 use crate::tools::Env;
 use crate::tools::lsp::LspEnv;
@@ -334,9 +334,31 @@ impl Shared {
         Scratch::new(&self.runtime, &key)
     }
 
+    /// Where a session in `workspace` reads its git state (RFC 0050): the
+    /// setting and the provider keys come from the configuration of the
+    /// workspace as it is when they are read.
+    fn git_source(self: &Arc<Self>, workspace: &Path) -> GitSource {
+        let weak = Arc::downgrade(self);
+        let dir = workspace.to_path_buf();
+        let settings: crate::session::git::SettingsFn = Arc::new(move || {
+            let shared = weak.upgrade()?;
+            let config = shared.config(&dir).ok()?;
+            Some(GitSettings {
+                enabled: config.tui.git,
+                remove_env: crate::child::removed_env(&config),
+            })
+        });
+        GitSource {
+            dir: workspace.to_path_buf(),
+            program: self.git.clone(),
+            settings,
+        }
+    }
+
     /// Starts the session task. When it ends by itself (a failure), the
     /// session becomes saved again if its files are there.
-    fn spawn(self: &Arc<Self>, spec: Spec) -> SessionHandle {
+    fn spawn(self: &Arc<Self>, mut spec: Spec) -> SessionHandle {
+        spec.git = Some(self.git_source(&spec.meta.workspace));
         let weak = Arc::downgrade(self);
         session::spawn(spec, move |id| {
             let Some(shared) = weak.upgrade() else {
@@ -475,6 +497,7 @@ impl Shared {
             agent,
             log: events,
             stats,
+            git: None,
         }))
     }
 
@@ -534,10 +557,12 @@ impl Shared {
             (entry.store.clone(), saved)
         };
         let mut background = Vec::new();
+        let mut git_status = None;
         let (session, stats, clients, active) = match (found, saved) {
             (Found::Running(handle), _) => {
                 let report = handle.report().await.ok_or_else(session::gone)?;
                 background = report.background;
+                git_status = report.git;
                 (report.info, report.stats, report.clients, report.skills)
             }
             (Found::Saved, Some(meta)) => {
@@ -609,6 +634,7 @@ impl Shared {
                 model,
                 limits,
                 background,
+                git: git_status,
                 now: now_ms(),
                 server: self.server_status().await,
             }),
@@ -985,6 +1011,7 @@ impl Conn {
                 agent: built.agent,
                 log,
                 stats: Stats::default(),
+                git: None,
             });
             sessions.insert(
                 id,

@@ -176,7 +176,14 @@ text       = "#abb2bf"
 accent     = "#61afef"
 ```
 
-The session row names the session's agent before the model, and ends with
+The session row shows the git state of the workspace after it: the branch,
+how far it is ahead of and behind its upstream as last fetched, and a merge
+or rebase in progress (`main ↑2 ↓1`, `main (rebase)`, `@a1b2c3d` on a
+detached head). The server reads it with a few `git` calls that do not
+scan the work tree and run nothing from the repository's configuration;
+`[tui] git = false` turns it off, also in a project file. `/status` has a
+Git section, and `codeagent ls` a git column (`git` in `--json`).
+The row names the session's agent before the model, and ends with
 the tokens the session has used, `in 45.1k out 3.2k`.
 Input counts the history again with each request, so this is neither the context
 size nor a bill.
@@ -188,8 +195,8 @@ the end of command output under finished calls; `all`; `none`), `group_tools`
 (on: finished calls of one tool in a row show as one line, `▸ Ran 5 commands`,
 which a click or `Enter` opens) with `group_tools_min` (2), `clipboard`
 (`auto`: OSC 52, plus `wl-copy` / `xclip` / `xsel` / `pbcopy` when local;
-`osc52`; `command`; `off`), `timestamps`, `scroll_lines`, `max_fps` and
-`activity`; `syntax_highlight` colours code blocks, diffs, new files and
+`osc52`; `command`; `off`), `timestamps`, `scroll_lines`, `max_fps`,
+`activity` and `git`; `syntax_highlight` colours code blocks, diffs, new files and
 commands by their language, with the syntax theme a theme's `code` key names
 (`ansi` on the terminal's 16 colours, `atom-one-dark`, `nord`, `gruvbox-dark`,
 `monokai`, `tokyo-night` and the other bundled themes' names, `base16-ocean.dark`, `InspiredGitHub`, `Solarized (dark)`, …; each bundled theme

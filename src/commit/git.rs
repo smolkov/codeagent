@@ -1,23 +1,11 @@
 //! Running `git` for a commit message: the repository, its state, the
 //! changed files with their diffs, and recent subjects (see
-//! `spec/commit.md`).
+//! `spec/commit.md`), with the safe runner of [`crate::git`].
 
-use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
-
-/// Options for every `git` call: no program from the repository's config
-/// runs (`spec/commit.md`, "Git").
-const SAFE: [&str; 6] = [
-    "--no-pager",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.quotepath=false",
-    "--literal-pathspecs",
-];
+use crate::git::run;
 
 /// Options for every diff.
 const DIFF: [&str; 5] = [
@@ -189,36 +177,6 @@ impl Repo {
             .map(str::to_owned)
             .collect())
     }
-}
-
-struct Out {
-    ok: bool,
-    text: String,
-    error: String,
-}
-
-/// Runs `git -C dir ARGS` with the safe options, without a shell.
-fn run(dir: &Path, args: &[&str]) -> Result<Out> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(SAFE)
-        .args(args)
-        .env("GIT_PAGER", "cat")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => Error::Failed("git not found".into()),
-            _ => Error::Failed(format!("git: {e}")),
-        })?;
-    Ok(Out {
-        ok: output.status.success(),
-        text: String::from_utf8_lossy(&output.stdout).into_owned(),
-        error: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
 }
 
 /// `--name-status -z`: `M\0path\0`, or `R100\0old\0new\0` for renames and
