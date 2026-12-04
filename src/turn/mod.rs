@@ -94,6 +94,9 @@ pub struct Runner {
     offers_report: bool,
     /// The last valid `report` call.
     report: Option<Reported>,
+    /// A valid `report` call came in the running answer: the turn ends
+    /// after its calls, without another request.
+    reported: bool,
     secrets: Option<Arc<Redactor>>,
     /// Models (`provider/model`) that refused an image in this session; they
     /// get the text note in place of images from then on.
@@ -132,6 +135,7 @@ impl Runner {
             journal: None,
             offers_report: false,
             report: None,
+            reported: false,
             secrets: setup.secrets,
             refused_images: BTreeSet::new(),
         }

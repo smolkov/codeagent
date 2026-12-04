@@ -7,6 +7,12 @@ notes are taken from that section by `ci/notes.sh`.
 
 ## Unreleased
 
+- Fewer tokens: `codeagent run --report` ends the work with the valid
+  `report` call and sends no request for a closing answer nobody reads.
+  The system prompt asks the model to make tool calls that do not depend
+  on each other in one answer. The run report's `usage` has
+  `cache_write_tokens`, and the text header shows `(cached …, written …)`.
+
 - Git in the session row (RFC 0050): the row shows the workspace's branch,
   how far it is ahead of and behind its upstream, and a merge, rebase,
   cherry-pick, revert or bisect in progress: `main ↑2 ↓1`, `main (rebase)`,

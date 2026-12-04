@@ -192,6 +192,7 @@ fn facts_from_the_events() {
             input_tokens: 150,
             output_tokens: 25,
             cache_read_tokens: 0,
+            cache_write_tokens: 0,
             requests: 4
         }
     );
@@ -441,4 +442,37 @@ fn moves_and_deletes_are_changes() {
     let value: Value = serde_json::from_str(&render_json(&r)).unwrap();
     assert_eq!(value["changes"][0]["from"], "src/a.rs");
     assert!(value["changes"][1].get("from").is_none());
+}
+
+#[test]
+fn cache_writes_come_from_the_requests() {
+    let mut c = Collector::default();
+    for written in [800, 300] {
+        c.event(&SessionEvent::Usage {
+            input_tokens: 1_000,
+            output_tokens: 10,
+            cache_read_tokens: 0,
+            cache_write_tokens: written,
+            context_tokens: 1_010,
+            model: "test/m".into(),
+        });
+    }
+    c.event(&SessionEvent::TurnEnd(TurnEnd {
+        reason: EndReason::Done,
+        requests: 2,
+        tool_calls: 0,
+        input_tokens: 2_000,
+        output_tokens: 20,
+        cache_read_tokens: 900,
+    }));
+    let r = c.report(run(Outcome::Done), Some(&reported()), "unused");
+    assert_eq!(r.usage.cache_write_tokens, 1_100);
+    assert_eq!(r.usage.cache_read_tokens, 900);
+    let text = render_text(&r, "~/p", true);
+    assert!(
+        text.contains(" · 2k (cached 900, written 1.1k) in, 20 out\n"),
+        "{text}"
+    );
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(json["usage"]["cache_write_tokens"], 1_100);
 }

@@ -152,10 +152,16 @@ impl Runner {
             if answer.cut_call {
                 events.notice("answer cut at max_output_tokens; the last tool call is left out");
             }
+            self.reported = false;
             let (results, stop) = self.run_calls(calls, budget, events, asker, cancel).await;
             self.push(Role::User, results);
             if let Some(stop) = stop {
                 return stop.reason();
+            }
+            // The report is the end of the work: no request for an answer
+            // nobody reads (`spec/command.md`, "Reports").
+            if std::mem::take(&mut self.reported) {
+                return EndReason::Done;
             }
         }
     }

@@ -260,7 +260,9 @@ these values filled in:
 
 The prompt says what `codeagent` is (a coding agent working in that
 workspace), that paths are relative to the workspace, that commands start in
-the workspace each time and get no input, that edits need `read_file`
+the workspace each time and get no input, that tool calls that do not
+depend on each other go into one answer (each answer is a request that
+sends the whole conversation again), that edits need `read_file`
 first to get the exact text, that denied calls should not be repeated
 unchanged, to ask the user with `ask_user` (when it has the tool) only for a
 decision that is theirs and that the code and the task do not settle, with

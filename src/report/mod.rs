@@ -113,6 +113,9 @@ pub struct Usage {
     pub output_tokens: u64,
     /// The part of the input read from the prompt cache.
     pub cache_read_tokens: u64,
+    /// The part of the input written to the prompt cache; a provider
+    /// charges it apart from the rest.
+    pub cache_write_tokens: u64,
     pub requests: u32,
 }
 
@@ -207,6 +210,10 @@ impl Collector {
                 self.usage.cache_read_tokens += end.cache_read_tokens;
                 self.usage.requests += end.requests;
             }
+            // One per request; the turn end leaves cache writes out.
+            SessionEvent::Usage {
+                cache_write_tokens, ..
+            } => self.usage.cache_write_tokens += cache_write_tokens,
             SessionEvent::Error { message } => self.error = Some(message.clone()),
             SessionEvent::TodoChanged { items } => self.tasks.clone_from(items),
             _ => {}
@@ -396,7 +403,7 @@ pub fn render_text(report: &Report, place: &str, unicode: bool) -> String {
         "{place} {dot} {} {dot} {} {dot} {} in, {} out\n",
         report.model,
         duration_text(report.duration),
-        crate::text::input_tokens(report.usage.input_tokens, report.usage.cache_read_tokens),
+        input_text(&report.usage),
         tokens(report.usage.output_tokens),
     ));
     match report.outcome {
@@ -494,6 +501,25 @@ fn duration_text(seconds: u64) -> String {
         format!("{seconds} s")
     } else {
         format!("{} min", seconds.div_ceil(60))
+    }
+}
+
+/// `45.1k (cached 40.2k, written 4.9k)`: the input and the parts of it
+/// read from and written to the prompt cache, those that are not zero.
+fn input_text(usage: &Usage) -> String {
+    let parts: Vec<String> = [
+        ("cached", usage.cache_read_tokens),
+        ("written", usage.cache_write_tokens),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(what, n)| format!("{what} {}", crate::text::tokens(n)))
+    .collect();
+    let input = crate::text::tokens(usage.input_tokens);
+    if parts.is_empty() {
+        input
+    } else {
+        format!("{input} ({})", parts.join(", "))
     }
 }
 

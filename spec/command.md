@@ -267,8 +267,11 @@ codeagent run --report=json -C ~/ws/api < issue.md > report.json
 - The task goes to the model inside a short fixed frame
   (`src/report/work.md`): look at the code with the tools, make and check
   changes when the task asks for them, decide yourself when a question is
-  not answered, call `report` once at the end, then end with a short
-  answer. The task is between `<task>` and `</task>`.
+  not answered, call `report` once at the end, as the last call. The task
+  is between `<task>` and `</task>`.
+- A valid `report` call ends the work turn with `done` once the calls of
+  that answer have run: no request follows for a closing answer, which
+  nobody would read.
 - The model gets the `report` tool; without `--report` it does not.
 - When the turn ends with `done` and the model gave no report, `codeagent run`
   sends one more message: `Call the report tool now with the result of
@@ -301,7 +304,7 @@ What the report holds:
 | `files_read` | `codeagent` | Paths of `read_file` calls that were done, each once, in order. |
 | `tool_calls` | `codeagent` | Every tool call but `report`, in order: `tool`, `summary`, `state` (`done`, `error`, `denied`, `cancelled`) and `result`, as on the tool line. |
 | `counts` | `codeagent` | The calls by state: `done`, `error`, `denied`, `cancelled`. |
-| `usage` | `codeagent` | `input_tokens`, `output_tokens`, `cache_read_tokens` and `requests` of all turns of the run. Input includes the cached input, as the token counters do (see [`tui-status.md`](tui-status.md), "Token counters"); the text header shows it as `45.1k (cached 40.2k) in` when some was cached. |
+| `usage` | `codeagent` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` and `requests` of all turns of the run. Input includes the input read from and written to the prompt cache, as the token counters do (see [`tui-status.md`](tui-status.md), "Token counters"); a provider charges those parts apart from the rest. The text header shows them as `45.1k (cached 40.2k, written 4.9k) in`, each only when it is not zero. |
 | `secrets_hidden` | `codeagent` | Secrets hidden from the model in the task and the tool results (see [`agent-loop.md`](agent-loop.md), "Secrets"); the text says `2 secrets were hidden from the model.` when there are any. |
 | `duration` | `codeagent` | Seconds. |
 

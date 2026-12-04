@@ -6,8 +6,8 @@ Work on this task in the workspace, to the end.
   if you can.
 - Questions may not be answered; when one is not, decide yourself and go
   on.
-- When you are done, call the report tool once with the result, then end
-  with a short answer.
+- When you are done, call the report tool once with the result; that call
+  ends the work, so make it your last.
 
 The task:
 

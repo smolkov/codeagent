@@ -163,9 +163,10 @@ Texts are trimmed; an empty `file`, `detail` or follow-up counts as
 missing, an empty `summary` or `title` is an error. Unknown fields are
 ignored.
 
-- A valid call keeps the report and gives the result `saved: 1 finding`
-  and a line telling the model to end with a short answer. A later valid
-  call replaces the report.
+- A valid call keeps the report and gives the result `saved: 1 finding`.
+  The turn ends after the calls of that answer, without another request
+  (see [`command.md`](command.md), "Reports"); a valid call later in the
+  same answer replaces the report.
 - A wrong call (a missing `status`, an unknown status or severity, a text
   too long, line `0`) is an error result naming the problem
   (`finding 1: severity `urgent` is not one of critical, high, medium,
