@@ -10,6 +10,7 @@ mod images;
 mod limits;
 mod lsp;
 mod permissions;
+mod report;
 mod requests;
 mod secrets;
 mod todo;

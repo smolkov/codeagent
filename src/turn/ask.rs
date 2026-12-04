@@ -144,6 +144,7 @@ impl Runner {
                 self.emit_call(events, call, CallState::Running, summary, None, None);
                 let text = report::result_text(&reported);
                 self.report = Some(reported);
+                self.reported = true;
                 (ToolOutput::ok(text), CallState::Done, None)
             }
             Err(e) => (ToolOutput::error(e), CallState::Error, None),

@@ -229,10 +229,7 @@ pub fn check(arguments: &Value) -> Result<Reported, String> {
 /// The result of a valid call. Its first line is the short result of the
 /// tool line.
 pub fn result_text(reported: &Reported) -> String {
-    format!(
-        "saved: {}\nEnd with a short answer; call {NAME} again only if the result changes.",
-        reported.findings_text()
-    )
+    format!("saved: {}", reported.findings_text())
 }
 
 /// The spec sent to the model.
@@ -241,8 +238,8 @@ pub fn spec() -> ToolSpec {
         name: NAME.into(),
         description: "Hand in the result of your work on the task, once, when you are done: \
                       the status, a summary, the findings the task asked for, and what is \
-                      left to do. Then end with a short answer. Call it again only if the \
-                      result changes; the last call counts."
+                      left to do. The work ends with this call: make it the last call, \
+                      after all other calls."
             .into(),
         input_schema: json!({
             "type": "object",
@@ -313,7 +310,7 @@ mod tests {
         assert_eq!(r.findings[1].file, None, "empty: none");
         assert_eq!(r.follow_ups, ["decide"]);
         assert_eq!(r.findings_text(), "2 findings");
-        assert!(result_text(&r).starts_with("saved: 2 findings\n"));
+        assert_eq!(result_text(&r), "saved: 2 findings");
         // Only status and summary are needed.
         let r = check(&json!({"status": "solved", "summary": "Done."})).unwrap();
         assert!(r.findings.is_empty());

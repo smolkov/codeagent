@@ -90,6 +90,10 @@ Milestones and their order: the "Next milestones" part below.
 - [x] End-to-end tests against a local `openai-compatible` server.
 - [x] Colour and the `v` pager in question text (done in `codeagent chat`).
 - [ ] An end-to-end test of terminal questions through a pseudo-terminal.
+- [x] `--report` ends with the `report` call; no closing request.
+- [x] `cache_write_tokens` in the run report's `usage`.
+- [ ] Measure the token use again against `claude -p` (without
+      `--report`, and with it).
 
 ## Server and sessions
 

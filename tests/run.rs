@@ -310,7 +310,6 @@ fn report_as_json() {
         call("c1", "search_files", json!({"pattern": "key"})),
         call("c2", "read_file", json!({"path": "a.txt"})),
         report_call("c3"),
-        say("Done: one problem."),
     ]);
     let env = Env::new("report-json", &server, "");
     fs::write(env.work().join("a.txt"), "key=1\n").unwrap();
@@ -332,7 +331,8 @@ fn report_as_json() {
     assert_eq!(calls[1]["summary"], "a.txt (lines 1–1)");
     assert_eq!(calls[1]["result"], "1 line");
     assert_eq!(r["counts"]["done"], 2);
-    assert_eq!(r["usage"]["requests"], 4);
+    // The report ends the work: no request for a closing answer.
+    assert_eq!(r["usage"]["requests"], 3);
     assert!(
         stderr(&out).contains("✓ report partly solved — 1 finding\n"),
         "{}",
@@ -343,18 +343,12 @@ fn report_as_json() {
     let first = requests[0]["messages"][1]["content"].as_str().unwrap();
     assert!(first.contains("<task>\nfind secrets\n</task>"), "{first}");
     assert!(tool_names(&requests[0]).contains(&"report".to_owned()));
-    assert!(requests[3]["messages"].as_array().unwrap().iter().any(|m| {
-        m["role"] == "tool"
-            && m["content"]
-                .as_str()
-                .unwrap()
-                .starts_with("saved: 1 finding")
-    }));
+    assert_eq!(requests.len(), 3);
 }
 
 #[test]
 fn report_as_text_from_a_pipe() {
-    let server = Server::start(vec![report_call("c1"), say("Done.")]);
+    let server = Server::start(vec![report_call("c1")]);
     let env = Env::new("report-text", &server, "");
     let out = env.run_with_input(&["run", "--report"], "find secrets\n");
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
@@ -383,7 +377,6 @@ fn report_lists_denied_and_allowed_changes() {
             write_call(),
             call("c2", "run_command", json!({"command": "true"})),
             report_call("c3"),
-            say("Done."),
         ]
     };
     // Without a terminal and without --yes: denied, no changes.
@@ -414,13 +407,13 @@ fn report_lists_denied_and_allowed_changes() {
 #[test]
 fn report_is_asked_for_once_more() {
     // No report in the work turn; one in the next.
-    let server = Server::start(vec![say("All fine."), report_call("c1"), say("Done.")]);
+    let server = Server::start(vec![say("All fine."), report_call("c1")]);
     let env = Env::new("report-again", &server, "");
     let out = env.run(&["run", "--report=json", "check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert_eq!(json_of(&out)["status"], "partly_solved");
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 2);
     let messages = requests[1]["messages"].as_array().unwrap();
     assert!(
         messages.last().unwrap()["content"]
